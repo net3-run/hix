@@ -1,0 +1,10 @@
+*.rlib
+.run-*
+.codegraph/
+node_modules/
+target/
+target-*/
+/sh
+
+/target2/
+/test/e2e/e2e_srv/target/

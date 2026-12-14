@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@i18n.site/icode": "^0.1.5"
+  }
+}

@@ -1,0 +1,30 @@
+[package]
+name = "hix_test"
+version = "0.1.0"
+description = "Shared HTTP/1.1 wire client and server fixture for the hix integration tests"
+keywords = ["http", "test", "client"]
+categories = ["development-tools::testing"]
+publish = false
+
+[package.edition]
+workspace = true
+
+[package.rust-version]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.license-file]
+workspace = true
+
+[package.repository]
+workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hio_test_http = { path = "../../../hio/test/test_http" }
+hix = { version = "0.1.0", path = "../../core" }
+icode = "0.1.2"

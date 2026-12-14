@@ -1,0 +1,14 @@
+{
+  "lockfileVersion": 2,
+  "configVersion": 1,
+  "workspaces": {
+    "": {
+      "dependencies": {
+        "@i18n.site/icode": "^0.1.5",
+      },
+    },
+  },
+  "packages": {
+    "@i18n.site/icode": ["@i18n.site/icode@0.1.5", "", { "bin": { "icode2js": "cli.js" } }, "sha512-T7eTHDgG/jg7ddH1zOuKasIigzcUDV7FDS+gBSYU+g0y9WsYl2iIK0FHELHuE5o8nrWQykxAl3oOHlchfGX9Nw=="],
+  }
+}

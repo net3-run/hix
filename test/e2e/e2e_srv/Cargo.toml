@@ -1,0 +1,25 @@
+[package]
+name = "hix_e2e_srv"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+hio = { path = "../../../../hio/hio", default-features = false, features = [
+  "epoll",
+  "tcp",
+  "signal"
+] }
+hix = { path = "../../../core" }
+hix_cookie = { path = "../../../cookie" }
+hix_captcha = { path = "../../../captcha" }
+hio_srv = { path = "../../../../hio/http/srv" }
+hio_srv_mw = { path = "../../../../hio/http/srv_mw" }
+hio_exec = { path = "../../../../hio/kernel/exec" }
+icode = "0.1.2"
+
+[lints.clippy]
+absolute_paths = "deny"
+disallowed_types = "deny"

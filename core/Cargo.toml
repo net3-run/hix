@@ -1,0 +1,129 @@
+[package]
+name = "hix"
+version = "0.1.0"
+readme = "README.md"
+description = "Thread-local icode RPC kernel for hio: batched PUT calls, out-of-order streaming frames, write-head barriers and per-request extractor caching"
+keywords = ["rpc", "icode", "streaming", "batch", "thread-local"]
+categories = ["network-programming", "web-programming::http-server"]
+
+[package.edition]
+workspace = true
+
+[package.rust-version]
+workspace = true
+
+[package.license]
+workspace = true
+
+[package.license-file]
+workspace = true
+
+[package.repository]
+workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+
+[lints]
+workspace = true
+
+[dependencies]
+icode = "0.1.2"
+ihash = "0.2.5"
+itoa = "1.0.19"
+log = { version = "0.4.35", features = ["kv"] }
+thiserror = "2"
+
+[dependencies.hio_http_base]
+version = "0.1.1"
+path = "../../hio/http/http_base"
+
+[dependencies.hio_srv]
+version = "0.1.2"
+path = "../../hio/http/srv"
+
+[dependencies.hio_srv_mw]
+version = "0.1.2"
+path = "../../hio/http/srv_mw"
+
+[dependencies.hio_buf]
+version = "0.1.12"
+path = "../../hio/kernel/buf"
+
+[dependencies.hio_exec]
+version = "0.1.9"
+path = "../../hio/kernel/exec"
+
+[dependencies.hio_sync]
+version = "0.1.10"
+path = "../../hio/kernel/sync"
+
+[dev-dependencies.hio_test_http]
+path = "../../hio/test/test_http"
+
+[dev-dependencies.hix_test]
+# Test-only fixture: path only, because the crate is never published.
+path = "../test/fixture"
+
+[dev-dependencies.hio]
+workspace = true
+features = ["tcp", "signal", "srv-h3"]
+
+[dev-dependencies.hio_mock]
+path = "../../hio/kernel/mock"
+version = "0.1.8"
+
+[dev-dependencies.hio_net]
+path = "../../hio/network/net"
+version = "0.1.9"
+
+[dev-dependencies.hio_signal]
+path = "../../hio/signal"
+version = "0.1.7"
+
+[dev-dependencies.hio_tcp]
+path = "../../hio/network/tcp"
+version = "0.1.8"
+
+[dev-dependencies.hio_trait]
+path = "../../hio/kernel/trait"
+features = ["std"]
+version = "0.1.11"
+
+# The HTTP/2 and HTTP/3 wire tests drive real clients from the runtime
+# workspace, so the fixture and transport crates are dev-only dependencies.
+# The runtime fixture is never published, so it is a path-only dependency.
+[dev-dependencies.hio_fixture]
+path = "../../hio/test/fixture"
+
+[dev-dependencies.hio_h3]
+path = "../../hio/http/h3"
+version = "0.1.1"
+
+[dev-dependencies.hio_quic]
+path = "../../hio/transport/quic"
+features = ["test-support"]
+version = "0.1.2"
+
+[dev-dependencies.hio_srv]
+path = "../../hio/http/srv"
+features = ["h2"]
+version = "0.1.2"
+
+[dev-dependencies.hio_quic_dcid]
+path = "../../hio/transport/quic_dcid"
+version = "0.1.1"
+
+[dev-dependencies.hio_req]
+path = "../../hio/http/req"
+features = ["tls"]
+version = "0.1.12"
+
+[dev-dependencies.hio_udp]
+path = "../../hio/network/udp"
+version = "0.1.6"
+
+[dev-dependencies.rustls]
+version = "0.23.49"
+default-features = false
+features = ["std", "tls12"]
