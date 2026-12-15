@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>hix demo</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, sans-serif;
+      }
+      body {
+        max-width: 46rem;
+        margin: 2rem auto;
+        padding: 0 1rem;
+        line-height: 1.5;
+      }
+      h1 {
+        font-size: 1.3rem;
+      }
+      section {
+        border: 1px solid #8884;
+        border-radius: 0.5rem;
+        padding: 1rem;
+        margin: 1rem 0;
+      }
+      input[type='text'] {
+        padding: 0.3rem 0.5rem;
+        width: 14rem;
+      }
+      button {
+        margin: 0.2rem;
+        padding: 0.3rem 0.7rem;
+      }
+      #log {
+        white-space: pre-wrap;
+        background: #8881;
+        padding: 0.75rem;
+        border-radius: 0.4rem;
+        min-height: 6rem;
+      }
+      .muted {
+        opacity: 0.7;
+        font-size: 0.9rem;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>hix demo</h1>
+    <p class="muted">
+      这个页面只加载一个 ES 模块：<code>app.js</code>。它调用由
+      <code>higen</code> 从 Rust 函数签名生成的浏览器模块，PUT
+      请求由运行时自动合并。
+    </p>
+
+    <section>
+      <h2>批量与并发</h2>
+      <button id="batch">并发调用 list x3（一次 PUT）</button>
+      <p class="muted">
+        已发出的 PUT 数：<strong id="put">0</strong>（用 fetch
+        计数验证自动合批）
+      </p>
+    </section>
+
+    <section>
+      <h2>待办</h2>
+      <input
+        id="title"
+        type="text"
+        placeholder="标题"
+        value="写一个 hix demo"
+      />
+      <button id="add">新增</button>
+      <button id="toggle">切换第一项</button>
+      <button id="list">刷新</button>
+      <button id="clear">清空（验证码）</button>
+      <pre id="items" class="muted"></pre>
+    </section>
+
+    <section>
+      <h2>上下文与 Cookie</h2>
+      <button id="who">设备号 + 客户端 IP</button>
+      <button id="login">登录并写 Set-Cookie</button>
+    </section>
+
+    <section>
+      <h2>流式推送</h2>
+      <button id="stream">开始</button>
+      <button id="abort">取消</button>
+      <pre id="stream-out" class="muted"></pre>
+    </section>
+
+    <div id="log"></div>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

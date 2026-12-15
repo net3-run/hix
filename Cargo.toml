@@ -1,0 +1,71 @@
+[workspace]
+resolver = "3"
+members = [
+  # Thread-local RPC kernel above hio_srv, and the device-cookie / captcha
+  # extractors above it.
+  "core",
+  "cookie",
+  "captcha",
+
+  # Standalone build-time CLI code generator.
+  "gen",
+
+  # Test-only HTTP/1.1 wire fixture shared by the integration tests.
+  "test/fixture"
+]
+
+[workspace.dependencies]
+# Dev-dependency facade: the integration tests drive a real hio runtime, so
+# the sibling runtime checkout provides the backend.
+hio = { version = "0.2.0", path = "../hio/hio", default-features = false, features = ["epoll"] }
+
+# Members carry their own `version`: each crate is released and bumped on its
+# own, so this table deliberately has no `version` key for them to inherit.
+[workspace.package]
+edition = "2024"
+rust-version = "1.92"
+license = "MulanPSL-2.0"
+license-file = "LICENSE"
+repository = "https://atomgit.com/net3/hix.git"
+
+# Every member opts in with `[lints] workspace = true`, so a new package
+# inherits the whole gate by default instead of silently skipping it.
+[workspace.lints.rust]
+# An `unsafe fn` body is not an implicit `unsafe` block.
+unsafe_op_in_unsafe_fn = "deny"
+unused_unsafe = "deny"
+
+[workspace.lints.clippy]
+# Banned cross-core primitive list lives in `clippy.toml`.
+disallowed_types = "deny"
+# Every `unsafe` block carries an English `// SAFETY:` invariant note.
+undocumented_unsafe_blocks = "deny"
+# Relative imports keep the module layout readable.
+absolute_paths = "deny"
+# Pointer precision: clippy checks pointer-to-pointer casts, keeping type,
+# constness and alignment explicit through `.cast*()`; provenance laundered
+# through `as usize` is invisible to clippy and caught by Miri running with
+# `-Zmiri-strict-provenance`.
+ptr_as_ptr = "deny"
+ptr_cast_constness = "deny"
+ref_as_ptr = "deny"
+borrow_as_ptr = "deny"
+as_ptr_cast_mut = "deny"
+cast_ptr_alignment = "deny"
+# No pointer transmute when a plain pointer cast states the same intent.
+transmute_ptr_to_ptr = "deny"
+useless_transmute = "deny"
+transmutes_expressible_as_ptr_casts = "deny"
+
+# Maximum speed, minimum size, matching the runtime workspace so a generated
+# binary and its server share one profile.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+incremental = false
+panic = "abort"
+overflow-checks = false
+debug = false
+strip = "symbols"
+split-debuginfo = "off"
