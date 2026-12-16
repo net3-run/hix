@@ -2,11 +2,14 @@
 
 mod cookie;
 mod domain;
+mod error;
+mod host;
 mod uid;
 
 pub use self::{
-  cookie::{CookieErr, CookieI, DEVICE_ID_LEN, DeviceId},
+  cookie::{CookieI, DEVICE_ID_LEN, DeviceId},
   domain::CookieDomain,
+  error::CookieErr,
 };
 
 /// User id returned by the lookup installed with [`CookieI::uid`].

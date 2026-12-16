@@ -11,8 +11,8 @@ use hio_srv_mw::RealIp;
 use hio_test_http::{connect, listen, request};
 use hio_trait::DriverCfg;
 use hix::{
-  ApiErr, ArgBuf, CALL_TARGET, Ctx, FrameTx, FuncMeta, LogArg, RpcHandler, RpcService, SetCookie,
-  State, decode_frame_li, is_sensitive_name,
+  ApiErr, ArgBuf, CALL_TARGET, Ctx, FrameTx, FuncMeta, LogArg, RpcCfg, RpcHandler, RpcService,
+  SetCookie, State, decode_frame_li,
 };
 use hix_test::{encode_batch, encode_call, sole_frame};
 use log::{Level, LevelFilter, Log, Metadata, Record, kv::Key};
@@ -42,8 +42,8 @@ static INIT: OnceLock<()> = OnceLock::new();
 struct Capture;
 
 impl Log for Capture {
-  fn enabled(&self, _meta: &Metadata<'_>) -> bool {
-    true
+  fn enabled(&self, meta: &Metadata<'_>) -> bool {
+    meta.target() != "hix::internal" || meta.level() == Level::Error
   }
 
   fn log(&self, record: &Record<'_>) {
@@ -97,15 +97,11 @@ struct LoginArg {
   blob: Vec<u8>,
 }
 
-fn log_login(tx: &FrameTx, v: &LoginArg) {
-  let mut buf = tx.arg_buf();
-  {
-    let mut s = buf.scope();
-    s.field("mail", |b| b.str_val(&v.mail));
-    s.redacted("pwd");
-    s.field("blob", |b| b.byte_val(&v.blob));
-  }
-  tx.set_arg_log(buf.finish());
+fn log_login(buf: &mut ArgBuf, v: &LoginArg) {
+  let mut s = buf.scope();
+  s.field("mail", |b| b.str_val(&v.mail));
+  s.redacted("pwd");
+  s.field("blob", |b| b.byte_val(&v.blob));
 }
 
 fn fmt_str_item(buf: &mut ArgBuf, v: &String) {
@@ -115,48 +111,51 @@ fn fmt_str_item(buf: &mut ArgBuf, v: &String) {
 struct LogApi;
 
 impl RpcHandler for LogApi {
-  fn writes_head(&self, func_id: u32) -> bool {
-    func_id == 4
-  }
-
-  fn func_meta(&self, func_id: u32) -> Option<FuncMeta> {
+  fn func_meta(&self, func_id: u32) -> &'static FuncMeta {
     match func_id {
-      1 => Some(FuncMeta {
-        name: "auth::login",
+      1 => &FuncMeta {
+        name: Some("auth::login"),
         target: "hix::auth",
         file: Some("src/api/auth.rs"),
         line: Some(42),
-        is_stream: false,
-      }),
-      2 => Some(FuncMeta {
-        name: "auth::slow",
+        ..FuncMeta::DEFAULT
+      },
+      2 => &FuncMeta {
+        name: Some("auth::slow"),
         target: "hix::auth",
         file: Some("src/api/auth.rs"),
         line: Some(60),
-        is_stream: false,
-      }),
-      3 => Some(FuncMeta {
-        name: "chat::stream",
+        ..FuncMeta::DEFAULT
+      },
+      3 => &FuncMeta {
+        name: Some("chat::stream"),
         target: "hix::chat",
         file: Some("src/api/chat.rs"),
         line: Some(15),
         is_stream: true,
-      }),
-      4 => Some(FuncMeta {
-        name: "auth::hang_head",
+        ..FuncMeta::DEFAULT
+      },
+      4 => &FuncMeta {
+        name: Some("auth::hang_head"),
         target: "hix::auth",
         file: Some("src/api/auth.rs"),
         line: Some(80),
-        is_stream: false,
-      }),
-      5 => Some(FuncMeta {
-        name: "chat::hang_stream",
+        writes_head: true,
+        ..FuncMeta::DEFAULT
+      },
+      5 => &FuncMeta {
+        name: Some("chat::hang_stream"),
         target: "hix::chat",
         file: Some("src/api/chat.rs"),
         line: Some(30),
         is_stream: true,
-      }),
-      _ => None,
+        ..FuncMeta::DEFAULT
+      },
+      6 => &FuncMeta {
+        target: "hix::internal",
+        ..FuncMeta::DEFAULT
+      },
+      _ => &FuncMeta::DEFAULT,
     }
   }
 
@@ -166,19 +165,15 @@ impl RpcHandler for LogApi {
         let a0 = match icode::decode::<LoginArg>(&arg) {
           Ok(v) => v,
           Err(err) => {
-            if tx.wants_err_log("hix::auth") {
-              tx.set_err_log(err.to_string());
-            }
+            tx.log_err(State::ArgsInvalid, |b| b.display_val(&err));
             let _ = tx.send_status(State::ArgsInvalid).await;
             return;
           }
         };
-        if tx.wants_arg_eager("hix::auth") {
-          log_login(&tx, &a0);
-        }
+        tx.log_arg(|b| log_login(b, &a0));
         let ok = a0.pwd != "bad";
-        if !ok && tx.wants_err_log("hix::auth") {
-          tx.set_err_log("BadPassword".to_owned());
+        if !ok {
+          tx.log_err(State::Err, |b| b.raw("BadPassword"));
         }
         let res: hix::Result<String, String> = if ok {
           Ok(a0.mail)
@@ -186,30 +181,19 @@ impl RpcHandler for LogApi {
           Err(ApiErr::Biz("BadPassword".to_owned()))
         };
         let _ = tx.reply(res).await;
-        if tx.wants_arg_late("hix::auth", !ok)
-          && let Ok(a0) = icode::decode::<LoginArg>(&arg)
-        {
-          log_login(&tx, &a0);
-        }
+        tx.log_arg_late(|b| {
+          let a0 = icode::decode::<LoginArg>(&arg).expect("validated login");
+          log_login(b, &a0);
+        });
       }
       2 => {
-        if let Ok(a0) = icode::decode::<LoginArg>(&arg)
-          && tx.wants_arg_eager("hix::auth")
-        {
-          log_login(&tx, &a0);
-        }
+        let a0 = icode::decode::<LoginArg>(&arg).expect("login");
+        tx.log_arg(|b| log_login(b, &a0));
         thread::sleep(Duration::from_millis(4));
-        let _ = tx.ok(&"done".to_owned()).await;
-        if tx.wants_arg_late("hix::auth", false)
-          && let Ok(a0) = icode::decode::<LoginArg>(&arg)
-        {
-          log_login(&tx, &a0);
-        }
+        let _ = tx.ok(&"done").await;
+        tx.log_arg_late(|b| log_login(b, &a0));
       }
       3 => {
-        if tx.wants_arg_eager("hix::chat") {
-          tx.set_arg_log(String::new());
-        }
         let stream = tx.stream_tx_fmt::<String>(fmt_str_item);
         for item in ["alpha", "beta", "gamma"] {
           if stream.send(&item.to_owned()).await.is_err() {
@@ -231,6 +215,12 @@ impl RpcHandler for LogApi {
           }
           sleep(Duration::from_millis(1)).await;
         }
+      }
+      6 => {
+        tx.log_arg(|_| panic!("Info is disabled"));
+        tx.log_err(State::Internal, |b| b.raw("unavailable"));
+        let _ = tx.send_status(State::Internal).await;
+        tx.log_arg_late(|b| b.byte_len(arg.len()));
       }
       _ => {
         let _ = tx.send_status(State::MissFunc).await;
@@ -309,9 +299,11 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
         blob: vec![1, 2],
       }),
     );
-    let svc = RpcService::new(LogApi)
-      .with_log_arg(LogArg::OnErrorOrSlow)
-      .with_slow_threshold(Some(Duration::from_millis(3)));
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      log_arg: LogArg::OnErrorOrSlow,
+      slow_threshold: Some(Duration::from_millis(3)),
+      ..RpcCfg::default()
+    });
     let _ = send_rpc(&driver, svc, &ok_body).await;
     let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
@@ -332,7 +324,10 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
         blob: vec![1, 2, 3],
       }),
     );
-    let svc = RpcService::new(LogApi).with_log_arg(LogArg::OnErrorOrSlow);
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      log_arg: LogArg::OnErrorOrSlow,
+      ..RpcCfg::default()
+    });
     let _ = send_rpc(&driver, svc, &err_body).await;
     let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
@@ -346,9 +341,11 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
     );
 
     // 3. Slow Ok with OnErrorOrSlow upgrades to Warn and logs arguments.
-    let svc = RpcService::new(LogApi)
-      .with_log_arg(LogArg::OnErrorOrSlow)
-      .with_slow_threshold(Some(Duration::from_millis(2)));
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      log_arg: LogArg::OnErrorOrSlow,
+      slow_threshold: Some(Duration::from_millis(2)),
+      ..RpcCfg::default()
+    });
     let slow_body = encode_call(
       3,
       2,
@@ -372,7 +369,10 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
     );
 
     // 4. Never policy skips arguments even on error.
-    let svc = RpcService::new(LogApi).with_log_arg(LogArg::Never);
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      log_arg: LogArg::Never,
+      ..RpcCfg::default()
+    });
     let _ = send_rpc(&driver, svc, &err_body).await;
     let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
@@ -403,14 +403,31 @@ fn decode_miss_func_and_batch_errors_are_logged() {
 
     // Bad arg bytes -> ArgsInvalid.
     let bad_arg = encode_call(1, 1, vec![0xff, 0xff]);
-    let _ = send_rpc(&driver, RpcService::new(LogApi), &bad_arg).await;
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      log_arg_max: 4,
+      ..RpcCfg::default()
+    });
+    let _ = send_rpc(&driver, svc, &bad_arg).await;
     let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Warn);
     assert!(
-      log_li[0].msg.contains("auth::login args_invalid("),
+      log_li[0].msg.contains("auth::login args_invalid(") && log_li[0].msg.contains("...)"),
       "{}",
       log_li[0].msg
+    );
+
+    // Error-only filters must keep the lazy arguments and internal error detail.
+    let internal = encode_call(1, 6, vec![1, 2]);
+    let _ = send_rpc(&driver, RpcService::new(LogApi), &internal).await;
+    let log_li = settled_log_li().await;
+    assert_eq!(log_li.len(), 1);
+    assert_eq!(log_li[0].level, Level::Error);
+    assert!(
+      log_li[0]
+        .msg
+        .starts_with("fn#6(<bytes:2>) internal(unavailable) "),
+      "{log_li:?}"
     );
 
     // Unknown func_id -> MissFunc.
@@ -432,9 +449,11 @@ fn unary_timeout_releases_head_barrier_and_logs_warn() {
   with_capture(async |driver| {
     let body = encode_batch(&[4]);
     for cancel in [false, true] {
-      let svc = RpcService::new(LogApi)
-        .with_call_timeout(Some(Duration::from_millis(5)))
-        .with_cancel_on_close(cancel);
+      let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+        call_timeout: Some(Duration::from_millis(5)),
+        cancel_on_close: cancel,
+        ..RpcCfg::default()
+      });
       let resp = send_rpc(&driver, svc, &body).await;
       assert_eq!(resp.status, 200);
       let frame = sole_frame(&resp);
@@ -484,18 +503,21 @@ fn stream_logs_every_frame_in_readable_format_and_respects_toggle() {
     assert_eq!(end.level, Level::Info);
     assert_eq!(end.item, Some(3));
     assert!(
-      end.msg.starts_with("chat::stream() stream_end "),
+      end.msg.starts_with("chat::stream stream_end "),
       "summary: {}",
       end.msg
     );
 
     // Disabling per-frame logs leaves only the terminal summary.
-    let svc = RpcService::new(LogApi).with_log_stream_frame(false);
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      log_stream_frame: false,
+      ..RpcCfg::default()
+    });
     let _ = send_rpc(&driver, svc, &body).await;
     let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1, "log_li: {log_li:?}");
     assert_eq!(log_li[0].item, Some(3));
-    assert!(log_li[0].msg.starts_with("chat::stream() stream_end "));
+    assert!(log_li[0].msg.starts_with("chat::stream stream_end "));
   });
 }
 
@@ -505,10 +527,12 @@ fn cancel_on_close_aborts_stalled_stream_and_logs_warn() {
     let (listener, addr) = listen(&driver);
     let flag = ShutdownFlag::new();
     // Closing first must cancel the timeout and produce just one terminal log.
-    let svc = RpcService::new(LogApi)
-      .with_cancel_on_close(true)
-      .with_stream_timeout(Some(Duration::from_secs(1)))
-      .with_log_stream_frame(false);
+    let svc = RpcService::new(LogApi).with_cfg(RpcCfg {
+      cancel_on_close: true,
+      stream_timeout: Some(Duration::from_secs(1)),
+      log_stream_frame: false,
+      ..RpcCfg::default()
+    });
     let app = Router::new().put("/rpc", svc);
     let srv = Server::with_listener(listener)
       .cfg(SrvCfg::new().with_drain_timeout(Duration::from_millis(50)))
@@ -540,7 +564,7 @@ fn cancel_on_close_aborts_stalled_stream_and_logs_warn() {
 }
 
 #[test]
-fn arg_buf_truncation_nesting_and_sensitivity() {
+fn nested_argument_truncation() {
   let mut buf = ArgBuf::new(64);
   buf.struct_val("Outer", |f| {
     f.field("a", |b| {
@@ -557,11 +581,4 @@ fn arg_buf_truncation_nesting_and_sensitivity() {
     "{rendered}"
   );
   assert!(rendered.ends_with("..."), "{rendered}");
-
-  assert!(is_sensitive_name("pwd"));
-  assert!(is_sensitive_name("user_password"));
-  assert!(is_sensitive_name("api_key"));
-  assert!(is_sensitive_name("authToken_token"));
-  assert!(!is_sensitive_name("title"));
-  assert!(!is_sensitive_name("key"));
 }

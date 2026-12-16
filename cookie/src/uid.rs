@@ -12,7 +12,7 @@ use std::rc::Rc;
 use hio_srv::RequestHead;
 use hix::{Ctx, Extract, Result, State, StatusErr};
 
-use crate::{CookieI, DeviceId, Uid, domain::request_host};
+use crate::{CookieI, DeviceId, Uid, host::request_host};
 
 impl Deref for Uid {
   type Target = u64;

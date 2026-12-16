@@ -13,7 +13,7 @@ use hio_req::{AlpnPolicy, ClientBuilder};
 use hio_srv::{Router, Server};
 use hio_test_http::listen;
 use hio_trait::DriverCfg;
-use hix::{Ctx as RpcCtx, FrameTx, RpcHandler, RpcService, State as RpcState};
+use hix::{Ctx as RpcCtx, FrameTx, FuncMeta, RpcHandler, RpcService, State as RpcState};
 use hix_test::{assert_unary, encode_batch, encode_call};
 
 use super::{assert_stream, send_text_stream};
@@ -67,8 +67,14 @@ fn rpc_batch_and_stream_over_h2() {
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _func_id: u32) -> bool {
-    false
+  fn func_meta(&self, func_id: u32) -> &'static FuncMeta {
+    match func_id {
+      2 => &FuncMeta {
+        is_stream: true,
+        ..FuncMeta::DEFAULT
+      },
+      _ => &FuncMeta::DEFAULT,
+    }
   }
 
   async fn call(&self, _ctx: Rc<RpcCtx>, func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {

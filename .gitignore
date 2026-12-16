@@ -7,4 +7,5 @@ target-*/
 /sh
 
 /target2/
-/test/e2e/e2e_srv/target/
+/test/e2e/e2e_srv/src/gen/
+/test/e2e/.hix-*/

@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "hio"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_bare",
  "hio_buf",
@@ -225,7 +225,7 @@ dependencies = [
 
 [[package]]
 name = "hio_bare"
-version = "0.1.7"
+version = "0.2.0"
 dependencies = [
  "hio_slab",
  "hio_trait",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "hio_buf"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "hio_trait",
  "libc",
@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "hio_compress"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "brotli",
  "flate2",
@@ -253,7 +253,7 @@ dependencies = [
 
 [[package]]
 name = "hio_dns"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "fastrand",
  "hio_buf",
@@ -270,7 +270,7 @@ dependencies = [
 
 [[package]]
 name = "hio_epoll"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_linux_sys",
@@ -284,7 +284,7 @@ dependencies = [
 
 [[package]]
 name = "hio_exec"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_queue",
  "hio_slab",
@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "hio_http1"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -304,7 +304,7 @@ dependencies = [
 
 [[package]]
 name = "hio_http_base"
-version = "0.1.1"
+version = "0.2.1"
 dependencies = [
  "fearless_simd",
  "hio_buf",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "hio_linux"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_epoll",
  "hio_linux_sys",
@@ -324,7 +324,7 @@ dependencies = [
 
 [[package]]
 name = "hio_linux_sys"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_posix",
  "hio_slab",
@@ -335,7 +335,7 @@ dependencies = [
 
 [[package]]
 name = "hio_mac"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_posix",
@@ -350,7 +350,7 @@ dependencies = [
 
 [[package]]
 name = "hio_net"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "hio_posix"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_slab",
  "hio_trait",
@@ -369,7 +369,7 @@ dependencies = [
 
 [[package]]
 name = "hio_queue"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "hio_trait",
  "ihash",
@@ -379,7 +379,7 @@ dependencies = [
 
 [[package]]
 name = "hio_reactor"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_posix",
@@ -390,7 +390,7 @@ dependencies = [
 
 [[package]]
 name = "hio_signal"
-version = "0.1.7"
+version = "0.2.0"
 dependencies = [
  "hio_exec",
  "hio_trait",
@@ -399,14 +399,14 @@ dependencies = [
 
 [[package]]
 name = "hio_slab"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "hio_trait",
 ]
 
 [[package]]
 name = "hio_srv"
-version = "0.1.2"
+version = "0.2.1"
 dependencies = [
  "hio_buf",
  "hio_compress",
@@ -427,7 +427,7 @@ dependencies = [
 
 [[package]]
 name = "hio_srv_mw"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "hio_http1",
  "hio_http_base",
@@ -438,14 +438,14 @@ dependencies = [
 
 [[package]]
 name = "hio_sync"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_slab",
 ]
 
 [[package]]
 name = "hio_tcp"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_net",
  "hio_trait",
@@ -454,11 +454,11 @@ dependencies = [
 
 [[package]]
 name = "hio_trait"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "hio_udp"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_net",
@@ -468,7 +468,7 @@ dependencies = [
 
 [[package]]
 name = "hio_uring"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_linux_sys",
@@ -481,7 +481,7 @@ dependencies = [
 
 [[package]]
 name = "hio_win"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_queue",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "hix"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -511,19 +511,18 @@ dependencies = [
 
 [[package]]
 name = "hix_captcha"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "captcha_verify",
  "hio_http_base",
  "hio_srv",
  "hix",
  "icode",
- "ihash",
 ]
 
 [[package]]
 name = "hix_cookie"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fastrand",
  "hio_exec",
@@ -531,7 +530,9 @@ dependencies = [
  "hio_srv",
  "hix",
  "itoa",
+ "psl",
  "thiserror",
+ "xtld",
 ]
 
 [[package]]
@@ -734,6 +735,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "psl"
+version = "2.1.279"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88286b9288524f2cdb712ba7ad86955745bab536a600e93adde907f7a2abcc22"
+dependencies = [
+ "psl-types",
+]
+
+[[package]]
+name = "psl-types"
+version = "2.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -876,6 +892,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eed2df9f5f458664c87437f6758f0d93085b06433bf66b2b84c23c19f3d2012c"
 dependencies = [
  "windows-link 0.101.0",
+]
+
+[[package]]
+name = "xstr"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74ead2b97cf303e2522b08925e90330d75feaaec7d07ac8aa16fbf60728da1b2"
+
+[[package]]
+name = "xtld"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a93652ca54819a3d0d5b1546a735295955c4f34f6446e827ee7963c48b5bf98"
+dependencies = [
+ "psl",
+ "xstr",
 ]
 
 [[package]]

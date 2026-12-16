@@ -7,14 +7,24 @@ use std::rc::Rc;
 
 use hio::rt::{Runtime, current_net_core};
 use hio_srv::{Router, Server};
-use hix::{Ctx, Extract, FrameTx, Result, RpcHandler, RpcService, SetCookie, State};
+use hix::{Ctx, Extract, FrameTx, FuncMeta, Result, RpcHandler, RpcService, SetCookie, State};
 
 /// Demo dispatcher.
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, func_id: u32) -> bool {
-    func_id == 2
+  fn func_meta(&self, func_id: u32) -> &'static FuncMeta {
+    match func_id {
+      2 => &FuncMeta {
+        writes_head: true,
+        ..FuncMeta::DEFAULT
+      },
+      3 => &FuncMeta {
+        is_stream: true,
+        ..FuncMeta::DEFAULT
+      },
+      _ => &FuncMeta::DEFAULT,
+    }
   }
 
   async fn call(&self, ctx: Rc<Ctx>, func_id: u32, _call_id: u32, arg: Vec<u8>, tx: FrameTx) {

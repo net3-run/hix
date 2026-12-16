@@ -13,7 +13,7 @@ const ME: u32 = 1;
 const PUBLIC: u32 = 2;
 const GUEST: u32 = 3;
 const PROFILE: u32 = 4;
-const COOKIE: &str = "i=AQIDBAUGBwgJCgsMDQ4PEA";
+const COOKIE: &str = "i=AQIDBAUGBwgJCgsMDQ4PEAAAAA";
 
 #[test]
 fn uid_borrows_and_converts_to_u64() {
@@ -34,10 +34,6 @@ async fn me(Uid(uid): Uid) -> Result<u64> {
 }
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _: u32) -> bool {
-    false
-  }
-
   async fn call(&self, ctx: Rc<Ctx>, func: u32, _: u32, _: Vec<u8>, tx: FrameTx) {
     if func == PUBLIC {
       let _ = tx.send_status(State::Ok).await;
@@ -171,9 +167,7 @@ fn lookup_uses_full_request_host_for_the_same_device() {
       "127.0.0.1" | "::1" => 30,
       _ => 0,
     })
-  })
-  .with_fixed_domain("example.com")
-  .expect("domain");
+  });
   for (host, expected) in [
     ("A.Example.COM.:8443", 10),
     ("b.example.com", 20),
@@ -233,9 +227,8 @@ fn inner_device_layer_never_inherits_an_outer_lookup() {
 
 #[test]
 fn absolute_target_drives_lookup_and_cookie_scope() {
-  let app = uid_app(CookieI::uid(async |_, host| {
-    Ok(if host == "app.example.org" { 7 } else { 0 })
-  }));
+  let layer = CookieI::uid(async |_, host| Ok(if host == "app.example.org" { 7 } else { 0 }));
+  let app = uid_app(layer);
   let req = http_request(
     "PUT",
     "https://App.Example.org:8443/rpc?next=/x",

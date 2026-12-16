@@ -4,76 +4,26 @@
 
 # hix_captcha
 
-Captcha retry token extractor for [hix](https://atomgit.com/net3/hix/tree/main/core).
+The captcha answer is placed together with the original call in the binary request body of [hix](https://crates.io/crates/hix). Click verification requires mounting `CaptchaLayer`, which provides `POST /captcha` to issue challenges and `Ext<Captcha>` for answer validation.
 
-After a call returns the captcha status, the browser retries it with the verification credential in the `c` header. The extractor decodes that header into a `CaptchaToken` without the RPC kernel knowing the business field.
+- [Integration](#integration)
 
-- [Features](#features)
-- [Usage](#usage)
-- [Interfaces](#interfaces)
-
-## Features
-
-- Reads the `c` header as unpadded base64url and rejects padding, foreign characters and non-zero trailing bits.
-- An absent header extracts an empty token; a present but empty or malformed header fails with `State::ArgsInvalid`, so the two cases stay distinguishable.
-- `require` returns `State::Captcha` when no token is present, and the status error converts into any business result with `?`.
-- `CAPTCHA_HEADER` names the header for CORS `allow_header` and for tests.
-
-## Usage
-
-The following example matches `examples/captcha.rs`.
-
-```rust
-use std::rc::Rc;
-
-use hio::rt::{Runtime, current_net_core};
-use hix_captcha::CaptchaToken;
-use hix::{Ctx, FrameTx, Result, RpcHandler, RpcService};
-use hio_srv::{Router, Server};
-
-// Demo dispatcher
-struct Api;
-
-impl RpcHandler for Api {
-  fn writes_head(&self, _func_id: u32) -> bool {
-    false
-  }
-
-  async fn call(&self, ctx: Rc<Ctx>, _func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
-    let _ = tx.reply(verify(&ctx).await).await;
-  }
-}
-
-// Business function: the token is forwarded with `?`
-async fn verify(ctx: &Ctx) -> Result<Vec<u8>> {
-  let token = ctx.extract::<CaptchaToken>().await?;
-  Ok(token.require()?.to_vec())
-}
-
-fn main() -> hio::IoResult<()> {
-  let rt = Runtime::new()?;
-  rt.block_on(async {
-    let app = Router::new().put("/rpc", RpcService::new(Api));
-    Server::on(current_net_core(), "127.0.0.1:8080")?
-      .serve(app)
-      .await
-  })
-}
-```
-
-The generated dispatcher hands the token to a business function as `Ext<CaptchaToken>`:
+## Integration
 
 ```rust
 use hix::{Ext, Result};
+use hix_captcha::Captcha;
 
-pub async fn verify(token: Ext<hix_captcha::CaptchaToken>) -> Result<Vec<u8>> {
-  Ok(token.require()?.to_vec())
+pub async fn clear(_captcha: Ext<Captcha>) -> Result<()> {
+  Ok(())
 }
 ```
 
-Mount `hio_srv_mw::Cors` with `.allow_header(hix_captcha::CAPTCHA_HEADER)` so the browser may send the retry header.
+The frontend submits the answer bytes via `submit(answer)`. At runtime, an `ExtraKind::CaptchaAnswer` extension is automatically written to `extra_li` with a fixed ID of `1`. The same request may carry extensions of other types.
 
-## Interfaces
+- For regular requests, the extension list is empty by default. When verification is required, the client retries only the original single call. No cross-origin request headers need to be added for the captcha.
+- If the challenge is unanswered, the answer cannot be decoded, the answer is incorrect, or it has expired, `Ext<Captcha>` returns `State::Captcha` and a new challenge. A correct answer can be used only once.
+- If a type is duplicated, the type is zero, the captcha answer is empty, or multiple calls share the same answer, the server returns `State::ArgsInvalid`.
+- Use `Ext<CaptchaToken>` when you need to perform verification yourself. Use `as_ref()` to obtain optional bytes, or use `require()?` to return `State::Captcha` when missing. Obtaining the bytes does not mean verification has passed.
 
-- `CaptchaToken`: `from_head`, `none`, `as_ref`, `is_some` and `require`; it implements `Extract`.
-- `CAPTCHA_HEADER`: the request header name.
+For full integration, see [demo](../../demo/README.md); for a custom extractor example, see [captcha.rs](../../examples/captcha.rs).

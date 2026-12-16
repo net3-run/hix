@@ -2,80 +2,63 @@
 
 [![English](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/en.svg)](https://atomgit.com/net3/hix/blob/main/i18n/en/README.md) [![简体中文](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh.svg)](https://atomgit.com/net3/hix/blob/main/i18n/zh/README.md) [![Français](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/fr.svg)](https://atomgit.com/net3/hix/blob/main/i18n/fr/README.md) [![Deutsch](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/de.svg)](https://atomgit.com/net3/hix/blob/main/i18n/de/README.md) [![Español](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/es.svg)](https://atomgit.com/net3/hix/blob/main/i18n/es/README.md) [![日本語](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ja.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ja/README.md) [![العربية](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ar.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ar/README.md) [![Português](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/pt.svg)](https://atomgit.com/net3/hix/blob/main/i18n/pt/README.md) [![Русский](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ru.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ru/README.md) [![Italiano](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/it.svg)](https://atomgit.com/net3/hix/blob/main/i18n/it/README.md) [![Nederlands](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/nl.svg)](https://atomgit.com/net3/hix/blob/main/i18n/nl/README.md) [![한국어](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ko.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ko/README.md) [![Türkçe](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/tr.svg)](https://atomgit.com/net3/hix/blob/main/i18n/tr/README.md) [![Indonesia](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/id.svg)](https://atomgit.com/net3/hix/blob/main/i18n/id/README.md) [![正體中文](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh-TW.svg)](https://atomgit.com/net3/hix/blob/main/i18n/zh-TW/README.md) [![हिन्दी](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/hi.svg)](https://atomgit.com/net3/hix/blob/main/i18n/hi/README.md) [![Polski](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/pl.svg)](https://atomgit.com/net3/hix/blob/main/i18n/pl/README.md) [![தமிழ்](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ta.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ta/README.md) [![Gaeilge](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ga.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ga/README.md) [![Svenska](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/sv.svg)](https://atomgit.com/net3/hix/blob/main/i18n/sv/README.md) [![বাংলা](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/bn.svg)](https://atomgit.com/net3/hix/blob/main/i18n/bn/README.md) [![עברית](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/he.svg)](https://atomgit.com/net3/hix/blob/main/i18n/he/README.md) [![ไทย](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/th.svg)](https://atomgit.com/net3/hix/blob/main/i18n/th/README.md) [![Norsk](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/no.svg)](https://atomgit.com/net3/hix/blob/main/i18n/no/README.md) [![Tiếng Việt](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/vi.svg)](https://atomgit.com/net3/hix/blob/main/i18n/vi/README.md) [![मराठी](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/mr.svg)](https://atomgit.com/net3/hix/blob/main/i18n/mr/README.md) [![Bahasa Melayu](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ms.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ms/README.md) [![Dansk](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/da.svg)](https://atomgit.com/net3/hix/blob/main/i18n/da/README.md) [![Română](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ro.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ro/README.md) [![اردو](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ur.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ur/README.md) [![Čeština](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/cs.svg)](https://atomgit.com/net3/hix/blob/main/i18n/cs/README.md) [![فارسی](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/fa.svg)](https://atomgit.com/net3/hix/blob/main/i18n/fa/README.md) [![తెలుగు](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/te.svg)](https://atomgit.com/net3/hix/blob/main/i18n/te/README.md) [![ਪੰਜਾਬੀ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/pa.svg)](https://atomgit.com/net3/hix/blob/main/i18n/pa/README.md) [![ಕನ್ನಡ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/kn.svg)](https://atomgit.com/net3/hix/blob/main/i18n/kn/README.md) [![ગુજરાતી](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/gu.svg)](https://atomgit.com/net3/hix/blob/main/i18n/gu/README.md) [![Ελληνικά](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/el.svg)](https://atomgit.com/net3/hix/blob/main/i18n/el/README.md) [![Suomi](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/fi.svg)](https://atomgit.com/net3/hix/blob/main/i18n/fi/README.md) [![Català](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ca.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ca/README.md) [![Gàidhlig](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/gd.svg)](https://atomgit.com/net3/hix/blob/main/i18n/gd/README.md) [![Қазақша](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/kk.svg)](https://atomgit.com/net3/hix/blob/main/i18n/kk/README.md) [![Filipino](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/tl.svg)](https://atomgit.com/net3/hix/blob/main/i18n/tl/README.md) [![Kiswahili](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/sw.svg)](https://atomgit.com/net3/hix/blob/main/i18n/sw/README.md) [![ئۇيغۇرچە](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ug.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ug/README.md) [![Magyar](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/hu.svg)](https://atomgit.com/net3/hix/blob/main/i18n/hu/README.md) [![Українська](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/uk.svg)](https://atomgit.com/net3/hix/blob/main/i18n/uk/README.md) [![Oʻzbekcha](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/uz.svg)](https://atomgit.com/net3/hix/blob/main/i18n/uz/README.md) [![മലയാളം](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ml.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ml/README.md) [![Slovenčina](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/sk.svg)](https://atomgit.com/net3/hix/blob/main/i18n/sk/README.md) [![Afrikaans](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/af.svg)](https://atomgit.com/net3/hix/blob/main/i18n/af/README.md) [![Hrvatski](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/hr.svg)](https://atomgit.com/net3/hix/blob/main/i18n/hr/README.md) [![Српски](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/sr.svg)](https://atomgit.com/net3/hix/blob/main/i18n/sr/README.md) [![Български](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/bg.svg)](https://atomgit.com/net3/hix/blob/main/i18n/bg/README.md) [![አማርኛ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/am.svg)](https://atomgit.com/net3/hix/blob/main/i18n/am/README.md) [![Cymraeg](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/cy.svg)](https://atomgit.com/net3/hix/blob/main/i18n/cy/README.md) [![ଓଡ଼ିଆ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/or.svg)](https://atomgit.com/net3/hix/blob/main/i18n/or/README.md) [![සිංහල](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/si.svg)](https://atomgit.com/net3/hix/blob/main/i18n/si/README.md) [![Euskara](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/eu.svg)](https://atomgit.com/net3/hix/blob/main/i18n/eu/README.md) [![Lietuvių](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/lt.svg)](https://atomgit.com/net3/hix/blob/main/i18n/lt/README.md) [![Беларуская](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/be.svg)](https://atomgit.com/net3/hix/blob/main/i18n/be/README.md) [![Galego](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/gl.svg)](https://atomgit.com/net3/hix/blob/main/i18n/gl/README.md) [![မြန်မာ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/my.svg)](https://atomgit.com/net3/hix/blob/main/i18n/my/README.md) [![Slovenščina](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/sl.svg)](https://atomgit.com/net3/hix/blob/main/i18n/sl/README.md) [![Azərbaycanca](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/az.svg)](https://atomgit.com/net3/hix/blob/main/i18n/az/README.md) [![অসমীয়া](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/as.svg)](https://atomgit.com/net3/hix/blob/main/i18n/as/README.md) [![ខ្មែរ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/km.svg)](https://atomgit.com/net3/hix/blob/main/i18n/km/README.md) [![नेपाली](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ne.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ne/README.md) [![Kurdî](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ku.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ku/README.md) [![Latviešu](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/lv.svg)](https://atomgit.com/net3/hix/blob/main/i18n/lv/README.md) [![Eesti](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/et.svg)](https://atomgit.com/net3/hix/blob/main/i18n/et/README.md) [![Татарча](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/tt.svg)](https://atomgit.com/net3/hix/blob/main/i18n/tt/README.md) [![Íslenska](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/is.svg)](https://atomgit.com/net3/hix/blob/main/i18n/is/README.md) [![ქართული](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ka.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ka/README.md) [![Shqip](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/sq.svg)](https://atomgit.com/net3/hix/blob/main/i18n/sq/README.md) [![Հայերեն](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/hy.svg)](https://atomgit.com/net3/hix/blob/main/i18n/hy/README.md) [![Монгол](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/mn.svg)](https://atomgit.com/net3/hix/blob/main/i18n/mn/README.md) [![Кыргызча](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ky.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ky/README.md) [![Македонски](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/mk.svg)](https://atomgit.com/net3/hix/blob/main/i18n/mk/README.md) [![ລາວ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/lo.svg)](https://atomgit.com/net3/hix/blob/main/i18n/lo/README.md) [![Тоҷикӣ](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/tg.svg)](https://atomgit.com/net3/hix/blob/main/i18n/tg/README.md) [![Esperanto](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/eo.svg)](https://atomgit.com/net3/hix/blob/main/i18n/eo/README.md) [![Nynorsk](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/nn.svg)](https://atomgit.com/net3/hix/blob/main/i18n/nn/README.md) [![سۆرانی](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/ckb.svg)](https://atomgit.com/net3/hix/blob/main/i18n/ckb/README.md)
 
-# hio_api
+# hix
 
-A unified HTTP (HTTP/1.1, HTTP/2, HTTP/3), dynamic certificate caching, and streaming batch-processing framework built on the hio thread-local async runtime and [icode](https://atomgit.com/i18n-site/rs/tree/main/icode) columnar binary codec.
+Define async functions in Rust, and use [higen](https://atomgit.com/net3/hix/tree/main/gen) to generate the server-side dispatcher and the browser-side call module. The browser sends requests over binary PUT; regular calls can be batched, and streaming calls support item-by-item reading and cancellation.
 
-All RPC requests use PUT uniformly; inputs, outputs, and business errors are all encoded with icode. A single request supports multiplexed concurrent invocations and server-side streaming push, and an incremental enum and browser-side calling module are auto-generated via pure convention-based, zero-macro scanning.
-
-- [Design Goals](#design-goals)
 - [Module Layout](#module-layout)
 - [Backend Ergonomics](#backend-ergonomics)
-  - [Pure-Convention, Zero-Macro Interface Definition](#pure-convention-zero-macro-interface-definition)
-  - [Extractors and Intra-Batch Caching](#extractors-and-intra-batch-caching)
-  - [Write-Header Barrier and Concurrent Execution](#write-header-barrier-and-concurrent-execution)
-  - [Routing, Middleware, and Startup](#routing-middleware-and-startup)
+  - [Convention-Only, Zero-Macro Interface Definition](#convention-only-zero-macro-interface-definition)
+  - [Getting the Current User](#getting-the-current-user)
+  - [Extractors and Batch-Level Caching](#extractors-and-batch-level-caching)
+  - [Write-Head Barrier and Concurrent Execution](#write-head-barrier-and-concurrent-execution)
+  - [Routes, Middleware, and Startup](#routes-middleware-and-startup)
   - [Middleware and Request Utilities](#middleware-and-request-utilities)
 - [Wire Protocol and Status Codes](#wire-protocol-and-status-codes)
-  - [Request and Response Framing](#request-and-response-framing)
+  - [Request and Response Frame Structure](#request-and-response-frame-structure)
   - [Status Code Definitions](#status-code-definitions)
-  - [Captcha Retry Mechanism](#captcha-retry-mechanism)
+  - [CAPTCHA Retry Mechanism](#captcha-retry-mechanism)
 - [Code Generation and Incremental Evolution](#code-generation-and-incremental-evolution)
-  - [Scanning and CLI Arguments](#scanning-and-cli-arguments)
-  - [Incrementally Stable Enums and Argument Struct Generation](#incrementally-stable-enums-and-argument-struct-generation)
-  - [Type Reachability Tracking and Validation](#type-reachability-tracking-and-validation)
-  - [JS Artifact Structure and Comment Pass-through](#js-artifact-structure-and-comment-pass-through)
-- [Frontend ergonomics](#frontend-ergonomics)
+  - [Scanning and Command-Line Arguments](#scanning-and-command-line-arguments)
+  - [Incrementally stable generation of enums and parameter structs](#incrementally-stable-generation-of-enums-and-parameter-structs)
+  - [Type reachability tracking and validation](#type-reachability-tracking-and-validation)
+  - [JS output structure and comment passthrough](#js-output-structure-and-comment-passthrough)
+- [Frontend integration](#frontend-integration)
+  - [Installing the UI and backend integration separately](#installing-the-ui-and-backend-integration-separately)
   - [Runtime configuration](#runtime-configuration)
   - [Business calls and automatic batching](#business-calls-and-automatic-batching)
-- [Dynamic Certificate Cache](#dynamic-certificate-cache)
-- [Graceful shutdown and zero-interruption restarts](#graceful-shutdown-and-zero-interruption-restarts)
-  - [Shutdown signals and connection draining](#shutdown-signals-and-connection-draining)
-  - [Linux Hot Restart and systemd Integration](#linux-hot-restart-and-systemd-integration)
-- [Building This Workspace](#building-this-workspace)
-
-## Design Goals
-
-- Unified multi-protocol server: HTTP/1.1 is provided by default, while TLS, HTTP/2 (fully in-house QUIC), and HTTP/3 are enabled on demand via features, exposing a consistent routing and streaming response abstraction.
-- Thread-local lock-free architecture: Inherits hio's per-core exclusive event-loop model; hot paths introduce no cross-core locks, atomic operations, or dynamic-dispatch boxing, and the middleware chain is monomorphized at compile time.
-- Grouped batch processing and multiplexed streaming: Supports mounting independent middleware on routes. Concurrent calls to the same route are packed into a single PUT; the server executes them concurrently and writes back in completion order via explicit frame-delimited streaming, while also supporting continuous server-side pushes for a single call.
-- Write-head barrier mechanism: the code generator scans interface signatures at compile time for SetCookie or SetHeader and generates RpcHandler::writes_head. The server defers flushing response headers until all write-head calls complete, then merges the headers and resumes streaming output.
-- Single-core lock-free dynamic certificate cache: loads on demand by SNI and coalesces concurrent requests, supports wildcard sharing and expiry callbacks. The same cache instance emits TCP and QUIC server configurations respectively based on ALPN.
-- Pure-convention, zero-macro code generation: Uses Rust syntax parsing to scan the convention directory and public async functions, incrementally maintaining a function enumeration with never-reused IDs and a dispatcher, and generates on-demand tree-shakable JS modules and full type declarations aligned with [icode.js](https://atomgit.com/i18n-site/rs/tree/main/icode.js).
-- Seamless automatic batching and CAPTCHA retry: The browser runtime auto-batches microtasks per route; server-side streaming calls are sent independently and support cancellation. When a CAPTCHA status code is triggered, popups are not merged—each call is retried individually with credentials returned via request headers.
-- Zero-interruption restart and graceful shutdown: integrates a ShutdownFlag signal for draining, and provides a zero-packet-loss hot-restart flow on Linux in coordination with systemd, covering TCP migration and kernel-level QUIC routing based on DCID encoding.
+- [Building this workspace](#building-this-workspace)
+- [Local testing](#local-testing)
 
 ## Module Layout
 
-This workspace only contains the upper-level RPC suite:
-
-- core (hio_api_core): The icode-based streaming batch-processing kernel, defining explicit response framing, State status codes, Ctx request context and property access, per-batch extractor caching, the RpcHandler::writes_head write-head barrier, and StreamTx.
-- cookie (hio_api_cookie): Device Cookie middleware and DeviceId extractor; a single i Cookie carries a fixed-length identifier and issue date.
-- captcha (hio_api_captcha): Captcha retry credential extractor, decoding the unpadded base64url in the c header.
-- gen (hio_api_gen / hio-api-gen): a Rust syntax scanning and code-generation CLI tool that parses arguments via clap_args and produces an incrementally stable Func enum, a server-side dispatcher, frontend codec modules, and type declarations.
-- js: the browser-side runtime _.js, providing a microtask-based auto-coalescing batch queue, streaming frame parsing, independent captcha retry, and status-code hooks.
+- [core](https://crates.io/crates/hix) parses requests, executes sub-calls concurrently, and sends response frames in completion order. Calls within the same batch share context and extracted results.
+- [cookie](https://crates.io/crates/hix_cookie) provides the device cookie and current-user extractors.
+- [captcha](https://crates.io/crates/hix_captcha) provides question retrieval and answer verification.
+- [gen](https://atomgit.com/net3/hix/tree/main/gen) scans Rust interfaces, maintains stable function IDs, and generates Rust, JS, and TypeScript declarations.
+- [WebC hix](https://webc.site/zh/ui/hix) handles request batching, frame reading, retries, and state callbacks. If you only need to customize the UI, refer to the [TODO example](https://atomgit.com/net3/hix/tree/main/demo).
 
 ## Backend Ergonomics
 
-### Pure-Convention, Zero-Macro Interface Definition
+### Convention-Only, Zero-Macro Interface Definition
 
-Following the directory conventions of [hpc](https://github.com/i18n-site/hpc), public submodules under the root are scanned and correspond to route groups; public async functions within a submodule are exposed directly as interfaces without requiring procedural-macro annotations on business functions.
+Following the [hpc](https://github.com/i18n-site/hpc) directory conventions, public submodules under the root are scanned and mapped to route groups; public async functions within a submodule are exposed directly as interfaces, with no need to annotate business functions with procedural macros.
 
 For example, the directory mapping is as follows:
 
-- The pub mod pub_api in api/mod.rs is exposed as the routing module gen::pub_api
-- pub async fn signin in api/auth.rs is exposed as an interface under that group.
+- `pub mod pub_api` in `api/mod.rs` is exposed as the route module `gen::pub_api`
+- `pub async fn signin` in `api/auth.rs` is exposed as an interface under that group.
 
 Parameters are automatically classified by type during syntax parsing:
 
-- Framework primitives and handles, including &Ctx, SetCookie, SetHeader, and StreamTx, are not included in the frontend parameter list.
-- Extractors are uniformly declared via Ext, e.g. Ext(user): Ext<AuthUser>; business types use full paths, e.g. Ext<hio_srv_mw::Ip>, Ext<hio_api_cookie::DeviceId>, automatically extracted by the server-side context.
-- All remaining parameters are mapped to front-end call arguments in declaration order, with the entire payload transmitted as icode.
+- Framework base types and handles (including &Ctx, SetCookie, SetHeader, and StreamTx) are excluded from the front-end parameter list.
+- The current user is declared with `Uid(uid): Uid`; the device ID is declared with `Ext<hix_cookie::DeviceId>`. Both are provided by the server.
+- All remaining parameters are mapped to front-end call parameters in declaration order, and the entire payload is transmitted as icode.
 
-Example business function:
+Example of a business function:
 
 ```rust
-use hio_api_core::{Ext, Result, SetCookie, State, StreamTx};
+use hix::{Ext, Result, SetCookie, State, StreamTx};
 use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -90,7 +73,7 @@ pub enum SigninErr {
   Locked,
 }
 
-// Unary call: omit the second generic parameter when no custom error type is needed.
+// Unary call: the second generic parameter can be omitted when no custom error type is needed.
 pub async fn info(id: u64) -> Result<User> {
   Ok(User {
     id,
@@ -98,7 +81,7 @@ pub async fn info(id: u64) -> Result<User> {
   })
 }
 
-// Custom extractors and strongly-typed business errors.
+// Custom extractor with a strongly-typed business error.
 pub async fn profile(
   user: Ext<AuthUser>,
   ip: Ext<hio_srv_mw::Ip>,
@@ -110,19 +93,15 @@ pub async fn profile(
   })
 }
 
-// Write-head interface: marked as true in the generated writes_head when the signature includes SetCookie or SetHeader
+// SetCookie or SetHeader causes the generator to set FuncMeta::writes_head.
 pub async fn signin(
-  device: Ext<hio_api_cookie::DeviceId>,
-  token: Ext<hio_api_captcha::CaptchaToken>,
+  device: Ext<hix_cookie::DeviceId>,
+  _captcha: Ext<hix_captcha::Captcha>,
   cookie: SetCookie,
   mail: String,
   pwd: String,
 ) -> Result<User, SigninErr> {
   let _ = device;
-  if token.as_ref().is_none() {
-    // Returns a CAPTCHA status code with an optional challenge payload.
-    return Err(State::Captcha.with(&gen_challenge().await?));
-  }
   if pwd.len() < 6 {
     // Business errors are automatically converted to strongly-typed error frames via ?.
     Err(SigninErr::BadPassword)?;
@@ -131,7 +110,7 @@ pub async fn signin(
   Ok(User { id: 1, name: mail })
 }
 
-// Server-side streaming push: continuously emit entries via StreamTx.
+// Server-side streaming: continuously send items via StreamTx.
 pub async fn complete(
   tx: StreamTx<String>,
   prompt: String,
@@ -146,12 +125,35 @@ pub async fn complete(
 }
 ```
 
-### Extractors and Intra-Batch Caching
+### Getting the Current User
 
-Concurrent calls in the same batch share the request context Ctx. Once a custom extractor implements Extract, it is cached by TypeId in the thread-local context within that batch, preventing multiple concurrent sub-calls from redundantly querying login state or the database.
+After mounting `.layer(CookieI::uid(lookup_uid))` on the route, the framework passes the device ID and the referring domain to the async lookup function. The business function destructures `Uid(uid): Uid` in its parameters, and the `uid` inside the function body has type `u64`.
 
 ```rust
-use hio_api_core::{Ctx, Extract, Result, State};
+use hix::Result;
+use hix_cookie::{DeviceId, Uid};
+
+async fn lookup_uid(device: DeviceId, host: &str) -> Result<u64> {
+  // The application queries and validates the session.
+  load_session_uid(device.bin(), host).await
+}
+
+pub async fn me(Uid(uid): Uid) -> Result<u64> {
+  Ok(uid)
+}
+```
+
+At most one lookup is performed per batch. `Ok(0)` denotes a guest; by default the business function is skipped and `State::NeedSignin` is returned for that call. For interfaces that allow guests, write `Uid(uid_or_0): Uid`; `0` is received when not signed in. Re-run `higen` after renaming a parameter. To validate login credentials in the request header, see [Device and User Extractors](https://atomgit.com/net3/hix/blob/main/cookie/i18n/zh/README.md#获取当前用户).
+
+### Extractors and Batch-Level Caching
+
+Middleware provides the lookup service to the request via `hio_srv::Ctx::set_shared`. Extractors borrow the service with `Ctx::shared::<T>()` and obtain the batch-shared result with `Ctx::extract::<T>().await`.
+
+When a full user profile is needed, `AuthUser` can reuse `Uid`. When calls in the same batch use both `Uid` and `Ext<AuthUser>`, the session and profile are each looked up once.
+
+```rust
+use hix::{Ctx, Extract, Result};
+use hix_cookie::Uid;
 
 pub struct AuthUser {
   pub id: u64,
@@ -160,33 +162,25 @@ pub struct AuthUser {
 
 impl Extract for AuthUser {
   async fn from_ctx(ctx: &Ctx) -> Result<Self> {
-    let device = ctx.extract::<hio_api_cookie::DeviceId>().await?;
-    let Some(user) = load_session(device.bin()).await? else {
-      // Abort the current sub-call directly with a framework status code.
-      return Err(State::NeedSignin.into());
-    };
-    Ok(user)
+    let Uid(uid) = *ctx.extract::<Uid>().await?;
+    load_profile(uid).await
   }
 }
 ```
 
-### Write-Header Barrier and Concurrent Execution
+Dependencies between extractors should remain acyclic. Concurrent calls share both success results and errors. If the initial extraction is cancelled, waiting callers receive `State::Internal`.
 
-HTTP response headers must be sent before the first body chunk; otherwise the server can no longer emit Set-Cookie.
+### Write-Head Barrier and Concurrent Execution
 
-The code generator produces RpcHandler::writes_head(&self, func_id: u32) -> bool based on business function signatures; the server switches output mode depending on whether the batch contains write-head calls:
+The generator marks calls that need to write response headers based on `SetCookie` and `SetHeader` parameters. When no write-head calls exist, headers are sent immediately. Otherwise, all calls execute concurrently, response frames are buffered in a bounded queue, and headers are sent after the last write-head call is released. Write-head calls that encounter a full queue or a timeout are released early, so response headers must be set before the first frame is sent.
 
-- For a normal batch without write-head interfaces, the outermost middleware flushes HTTP response headers immediately after writing them; sub-invocations execute concurrently and write frames back in completion order.
-- When the batch contains write-head interfaces, all sub-invocations still launch concurrently, but flushing HTTP response headers is deferred until every write-head call completes; frames from earlier-finished normal calls are staged in a memory buffer. When the last write-head call finishes or exits early, the response headers are merged and sent immediately, the buffer is drained, and direct streaming output resumes.
+### Routes, Middleware, and Startup
 
-### Routing, Middleware, and Startup
-
-Routing uses chain-based generic assembly, supporting coexistence of plain HTTP routes and grouped batch-processing routes; all routes and middleware are monomorphized at compile time with no dynamic dispatch overhead. Layers wrap from inner to outer in registration order; later-registered layers sit on the outer side and receive requests first.
+Routes use chain-based generic composition, allowing regular HTTP routes and grouped batch routes to coexist; all routes and middleware are monomorphized at compile time with no dynamic-dispatch overhead. Layers wrap from inner to outer in registration order; later-registered layers sit on the outside and receive requests first.
 
 ```rust
 use hio::srv::Server;
-use hio_api_captcha::CAPTCHA_HEADER;
-use hio_api_cookie::CookieI;
+use hix_cookie::CookieI;
 use hio_srv::{Response, Router};
 use hio_srv_mw::{BodyLimit, Cors, CorsOrigin, RealIp, TraceLog};
 
@@ -194,18 +188,18 @@ use hio_srv_mw::{BodyLimit, Cors, CorsOrigin, RealIp, TraceLog};
 mod r#gen;
 
 pub async fn run() -> hio::IoResult<()> {
-  // Public group: mount the device-identifier Cookie middleware
+  // Public group: mount the device-ID cookie middleware
   let pub_route = Router::new()
     .put("/pub", r#gen::pub_api::service())
     .layer(CookieI::new());
 
-  // Auth group: optionally attach independent middleware before merging into the main route
+  // Auth group: optionally attach standalone middleware before merging into the main router
   let auth_route = Router::new()
     .put("/auth", r#gen::auth_api::service())
     .layer(CookieI::new());
 
   let app = Router::new()
-    // Regular HTTP route.
+    // Regular HTTP routes.
     .get("/health", || async { Response::ok("ok") })
     .merge(pub_route)
     .merge(auth_route)
@@ -214,10 +208,8 @@ pub async fn run() -> hio::IoResult<()> {
     .layer(
       Cors::new()
         .with_origin(CorsOrigin::Fixed(vec!["https://example.com".to_owned()]))
-        // Cross-origin device cookies require credentials to be explicitly enabled
-        .with_credential(true)
-        // The captcha retry header requires explicit allowlisting
-        .allow_header(CAPTCHA_HEADER),
+        // Cross-origin device cookies require explicitly enabling credentials
+        .with_credential(true),
     )
     .layer(BodyLimit::new(1024 * 1024))
     .layer(TraceLog::new());
@@ -230,84 +222,117 @@ pub async fn run() -> hio::IoResult<()> {
 }
 ```
 
-The underlying hio_srv::Server provides driver-explicit entry points Server::on(core, addr) and Server::with_listener(listener); when the h3 feature is enabled, with_alt_svc and serve_h3(app, h3_cfg) allow serving HTTP/1.1, HTTP/2, and HTTP/3 on the same port simultaneously, sharing the same routing, middleware, and shutdown flag.
+The underlying hio_srv::Server provides explicit entry points Server::on(core, addr) and Server::with_listener(listener); with the h3 feature enabled, with_alt_svc and serve_h3(app, h3_cfg) allow serving HTTP/1.1, HTTP/2, and HTTP/3 on the same port, sharing the same routes, middleware, and shutdown flag.
 
 ### Middleware and Request Utilities
 
-Distilled from [set_cookie](https://atomgit.com/i18n-site/rs/tree/main/set_cookie) and [x_real_ip](https://atomgit.com/i18n-site/rs/tree/main/x_real_ip) into thread-local middleware and extractors. Device Cookies are provided by `hio_api_cookie`, general-purpose HTTP middleware by `hio_srv_mw`, and captcha credentials by `hio_api_captcha`:
+Distilled from [set_cookie](https://atomgit.com/i18n-site/rs/tree/main/set_cookie) and [x_real_ip](https://atomgit.com/i18n-site/rs/tree/main/x_real_ip) into thread-local middleware and extractors. Device cookies are provided by `hix_cookie`, general-purpose HTTP middleware by `hio_srv_mw`, and CAPTCHA credentials by `hix_captcha`:
 
-- CookieI: uses a single i cookie whose value is a sixteen-byte device identifier plus a fixed four-character issue date; when missing or malformed, random bytes are generated and delivered base64url-encoded, with attributes HttpOnly, Secure, Path=/, Partitioned, and a maximum four-hundred-day expiry.
-- Auto-renewal: when the issue date exceeds the default ~12-day renewal interval or falls in the future, the same i is re-issued with an updated issue date; no response header is written for requests within the interval. Edge proxies use the first 22 characters as a stable routing key.
-- Domain policy: defaults to CookieDomain::AUTO_TLD, which extracts the trailing public-suffix label from the request Host (adjustable via with_tld_level); CookieDomain::fixed for a specified fixed domain and CookieDomain::HOST_ONLY to scope to the current Host are also supported.
-- RealIp: proxy headers are not trusted by default; after calling .trusted(), the client's real address is resolved in the priority order CF-Connecting-IP, X-Real-IP, X-Forwarded-For, falling back to the peer connection address when no header matches or trust is not enabled.
-- CaptchaToken: reads the base64url captcha credential from the retry header c and injects it into the context for API verification.
-- Cors: supports CorsOrigin::Any, CorsOrigin::Echo, and CorsOrigin::Fixed; automatically intercepts OPTIONS preflight requests and returns 204; by default only content-type is allowed, and the captcha header is appended via allow_header(hio_api_captcha::CAPTCHA_HEADER).
-- BodyLimit: validates the request body byte-length limit at the middleware stage and returns 413 Payload Too Large when exceeded.
-- TraceLog: when the corresponding Info log target is enabled, records each request's method, path, status code, peer address, and microsecond duration.
+- CookieI: Uses a single cookie named i, whose value consists of a 16-byte device identifier followed by a fixed four-digit issuance date. If it is missing or malformed, random bytes are generated and issued in base64url encoding, with the attributes `HttpOnly`, `Secure`, `Path=/`, and `SameSite=Lax`, and a maximum age of 400 days.
+- Automatic renewal: By default, once 12 days have elapsed since issuance, or if the issuance date is more than one renewal interval ahead of the current date, the device identifier is retained and the issuance date is updated. Requests within the interval do not write a response header. The edge proxy uses the first 22 characters as a stable routing key.
+- `CookieDomain::AUTO_TLD` extracts the registrable domain from `X-Forwarded-Host` by default, falling back to the request target or `Host` if it is absent. For example, `api.example.com.cn` uses `example.com.cn`. The proxy must overwrite forwarding headers supplied by the client. You can also use `CookieDomain::fixed` to pin the domain, or `CookieDomain::HOST_ONLY` to restrict it to the current host.
+- RealIp: Proxy request headers are not trusted by default. After calling .trusted(), the client's real address is resolved in the following priority order: CF-Connecting-IP, X-Real-IP, and X-Forwarded-For. If no matching request header is present or trust is not enabled, it falls back to the peer connection address.
+- `CaptchaToken` reads unverified answer bytes. For automatic validation, install `CaptchaLayer` and declare `Ext<Captcha>` in the handler.
+- `Cors` handles cross-origin preflight requests. The CAPTCHA is transmitted in the request body, so no separate request-header configuration is required.
+- BodyLimit: Enforces the request-body byte-length limit at the middleware stage and returns 413 Payload Too Large when it is exceeded.
+- TraceLog: When the corresponding Info log target is enabled, logs the method, path, status code, peer address, and elapsed time in microseconds for each request.
 
 ## Wire Protocol and Status Codes
 
-### Request and Response Framing
+### Request and Response Frame Structure
 
-The request method is fixed to PUT; the body is a single icode-encoded CallLi:
+The client uses PUT and encodes `CallLi` into an icode binary request body in the following order.
 
-- id_li: a list of call sequence numbers; sequence numbers are unique within the same batch.
-- func_li: List of function enum ordinals
-- arg_li: List of icode-encoded byte payloads for the corresponding arguments
+- `id_li` stores call IDs that are nonzero and unique within the batch.
+- `func_li` stores the corresponding function IDs.
+- `arg_li` stores the icode argument bytes for each call.
+- `extra_li: Vec<CallExtra>` stores request extensions and defaults to an empty list. It is independent of the first three equal-length lists.
 
-The response returns HTTP 200, using explicit length-based framing within HTTP/1.1 Transfer-Encoding: chunked or the DATA stream of HTTP/2 and HTTP/3; parsing is independent of transport-layer segmentation boundaries:
+Each `CallExtra` consists of `kind: u8` and `data: Vec<u8>`. Type IDs range from 1 to 255 and must not be repeated within the same request. Unknown nonzero types are retained in `ctx.extra_li`. Extensions and arguments are subject to shared per-item and total byte limits. When adding an extension, assign it a fixed ID; existing IDs remain unchanged.
+
+```rust
+use hix::{CallExtra, CallLi, ExtraKind};
+
+let mut batch = CallLi {
+  id_li: vec![1],
+  func_li: vec![func_id],
+  arg_li: vec![arg],
+  ..Default::default()
+};
+batch.extra_li.push(CallExtra::new(ExtraKind::CaptchaAnswer, answer));
+```
+
+The corresponding extension encoding in JS is `vec(struct([u8, bytes]))`. Ordinary calls automatically write an empty list. Custom extensions are passed through `REQ_EXTRA_LI`, with each item taking the form `[type ID, Uint8Array]`. For example, the type IDs below are agreed upon by the client and server.
+
+```js
+import { REQ_EXTRA_LI } from './ui/hix/_.js'
+import { list } from './ui/Todo.hix/api.js'
+
+const TRACE = 200,
+  CONTEXT = 201,
+  extra_li = [[TRACE, traceBytes], [CONTEXT, contextBytes]]
+
+await list([[REQ_EXTRA_LI, extra_li]])
+```
+
+The legacy three-column request body is incompatible with the new protocol, so the JS client and Rust server must be upgraded together.
+
+The response body directly transmits binary frames. HTTP/1.1 chunks and HTTP/2 and HTTP/3 DATA frames may split or coalesce RPC frames. The client parses them using the length fields below.
 
 ```text
 [uvarint call_id][u8 state][uvarint payload_len][payload_bytes]
 ```
 
-Within the same batch, different call_ids are written back in actual completion order; a server-side streaming endpoint emits multiple consecutive StreamItem frames for the same call_id, followed by a StreamEnd or error frame. When call_id is 0, it indicates a batch-level framing error such as decode failure, count overflow, or size limit exceeded.
+Within the same batch, different call_id values are written back in their actual completion order. A server-side streaming endpoint consecutively emits multiple StreamItem frames for the same call_id, followed by a StreamEnd or error frame. A call_id of 0 indicates a batch-level framing error, such as a decoding failure, count overflow, or size limit violation.
 
 ### Status Code Definitions
 
-The underlying representation uses u8 for individual call status; the framework reserves the following semantics:
+The underlying representation uses u8 for the status of each call; the framework reserves the following semantics:
 
-- Ok: Unary call succeeded; payload is the icode bytes of the return value
-- StreamItem: Single streaming data item; payload is the icode bytes of the item type
-- StreamEnd: Streaming completed normally; payload is empty
-- Err: Business-layer error returned; payload is the icode bytes of the endpoint error type
-- Captcha: Human verification required; payload is optional captcha challenge data
-- NeedSignin: Not signed in or session expired
+- Ok: The unary call succeeded; the payload contains the icode bytes of the return value
+- StreamItem: A single streaming data item; the payload contains the icode bytes of that item's type
+- StreamEnd: The stream ended normally; the payload is empty
+- Err: A business-layer error was returned; the payload contains the icode bytes of the endpoint error type
+- Captcha: Human verification is required; the payload contains optional CAPTCHA challenge data
+- NeedSignin: Not signed in, or the session has expired
 - NoPermission: Insufficient permissions
 - RateLimit: Rate limit triggered
-- MissFunc: Function ordinal not found or has been decommissioned
-- ArgsInvalid: failure to decode the request body, input arguments, or the captcha request header.
-- BatchLimit: Call count or payload size per batch exceeded the limit
+- MissFunc: The function ordinal was not found, or the function has been disabled
+- ArgsInvalid indicates that the request body or arguments could not be decoded, an extension type was zero or duplicated, the CAPTCHA answer was empty, or multiple calls shared a single answer.
+- BatchLimit: The number of calls in a single batch or the payload size exceeds the limit
 - Internal: Unexpected internal server error
-- MiddlewareErr: Middleware rejected or failed to execute
+- MiddlewareErr: Middleware rejected the request or failed during execution
 
-### Captcha Retry Mechanism
+### CAPTCHA Retry Mechanism
 
-When multiple concurrent sub-calls trigger Captcha simultaneously, the frontend does not merge the captcha prompts; instead, it independently invokes the user-registered async captcha function for each call_id, then re-sends a single PUT request carrying the base64url credential in HTTP request header `c` directly to the server.
+The fixed ID of `ExtraKind::CaptchaAnswer` is `1`, corresponding to `EXTRA_CAPTCHA_ANSWER` in JS. The payload consists of nonempty answer bytes. Each submission sends only the original call and retains extensions of other types. Submitting another answer replaces the previous one. Ordinary and streaming requests share this protocol.
+
+When multiple calls separately trigger verification, each call has its own submission function. The server rejects multiple calls in the same batch sharing a CAPTCHA answer.
 
 ## Code Generation and Incremental Evolution
 
-### Scanning and CLI Arguments
+### Scanning and Command-Line Arguments
 
-The CLI tool parses arguments via clap_args and scans public modules and functions under a specified source directory:
+This CLI tool parses arguments through clap_args and scans public modules and functions in the specified source directory:
 
 ```sh
-hio-api-gen src/api --rs src/gen --js web/src/api
+webc add hix -o web/ui
+bun i
+higen src/api --js web/ui
 ```
 
-- Positional argument: path to the Rust API source directory (containing mod.rs or lib.rs).
-- --rs: Output directory for generated Rust enums, route bindings, and the dispatcher
-- --js: Output directory for generated frontend codecs, endpoint functions, and type declarations
-- --runtime: Import path for the frontend runtime in generated code; defaults to ./_.js
-- --icode-pkg: the import package name for the icode base runtime in generated code; defaults to @i18n.site/icode.
-- --bigint-type: maps a specified type alias to BigInt codec (u64n or i64n); supports comma-separated values or repeated flags.
+- The positional argument specifies the project or API directory, and the generator outputs Rust enums and a dispatcher to the project's `src/gen`.
+- `--js` specifies the output directory for the frontend call module and type declarations.
+- `--icode-pkg` specifies the package name or path of the codec module, defaulting to `@i18n.site/icode`.
+- `--hix-js` specifies the client entry point, with a default value of `./hix/_.js`. Relative paths are resolved starting from the directory specified by `--js`.
+- `--bigint-type` specifies type aliases to be encoded and decoded as BigInt. Multiple aliases can be separated by commas or passed repeatedly.
 
-### Incrementally Stable Enums and Argument Struct Generation
+### Incrementally stable generation of enums and parameter structs
 
-Each scan first reads the existing generated files and aligns numbering by function full name; new functions receive the next sequential number, deleted functions retain their number as a comment placeholder that is never reused, and a restored function of the same name continues to use its original number, ensuring protocol compatibility across versions during gray releases and hot restarts:
+Each scan first reads existing generated files and aligns numbering by full function name. New functions are assigned the next sequential number; deleted functions retain their numbers as comment placeholders that are never reused; functions restored under the same name continue to use their original number. This ensures cross-version protocol compatibility during canary releases and hot restarts:
 
 ```rust
-// DON'T EDIT , GEN BY hio_api_gen
+// Do not edit; generated by higen
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -319,127 +344,95 @@ pub enum Func {
 }
 ```
 
-For business function arguments (excluding framework parameters), the following rules apply automatically:
+The following rules apply automatically to business function parameters (excluding framework parameters):
 
-- Zero business arguments: send an empty payload directly; no struct is generated.
-- A single business argument that is already a custom struct: reuse that struct directly.
-- Single scalar, container, or enum input parameters, as well as multi-parameter functions, automatically synthesize a hidden input struct in the generated file to carry icode metadata trailing annotations, making it easy to append optional parameters at the tail later without breaking old-client compatibility.
-- If a business function accepts arguments as &str or &[u8], the generated argument struct automatically carries lifetime parameters and borrows from the request buffer with zero-copy decoding; trailing consecutive Option parameters are automatically annotated with icode default-value markers.
+- Zero business parameters: an empty payload is sent directly; no struct is generated.
+- A single business parameter that is already a custom struct: the struct is reused directly.
+- A single scalar, container, or enum input parameter, as well as functions with multiple parameters, automatically produce a hidden input struct in the generated file to carry the icode metadata trailing annotation, making it possible to append optional parameters at the end later without breaking compatibility with older clients.
+- If a business function's parameters are &str or &[u8], the generated parameter struct automatically includes a lifetime parameter and borrows data from the request buffer with zero-copy semantics. Consecutive Option parameters at the end are automatically tagged with icode default-value markers.
 
-### Type Reachability Tracking and Validation
+### Type reachability tracking and validation
 
-The scanner starts from the root interface types exposed by each route and traces downward through arguments, return values, StreamTx items, and business errors to track custom structs, enums, and type aliases referenced across modules and the workspace:
+Starting from the root interface types exposed by each route, the scanner traces downward through parameters, return values, StreamTx items, and business errors to locate custom structs, enums, and type aliases referenced across modules and workspaces:
 
-- Only types actually reachable from the interface are generated; internal private data structures are not exposed to the frontend.
-- Generic structs are monomorphized per interface type arguments; type aliases are transparently resolved.
-- Field-level skip and const default attributes are synchronized; if a default value contains a complex expression that cannot be evaluated on the static side, a scan-time error is reported.
-- For integer types requiring full sixty-four-bit precision, --bigint-type maps a specified alias to BigInt codec to avoid precision loss from browser double-precision floats.
-- If a reachable custom type lacks the icode Encode or Decode derive, the scan phase reports an error with the exact file path.
+- Only types actually reachable through the interfaces are generated; internal private data structures are not exposed to the frontend.
+- Generic structs are monomorphized according to the interface's type parameters; type aliases are resolved transparently.
+- Field-level skip and const default-value attributes are handled in sync. If a default value contains a complex expression that cannot be evaluated statically, an error is reported during the scanning phase.
+- For integer types requiring full 64-bit precision, --bigint-type maps the specified alias to the BigInt codec, avoiding precision loss from double-precision floating-point numbers in browsers.
+- If a reachable custom type lacks the icode Encode or Decode derive, the scanning phase reports an error including the exact file path.
 
-### JS Artifact Structure and Comment Pass-through
+### JS output structure and comment passthrough
 
-Following the static compilation style of [icode.js](https://atomgit.com/i18n-site/rs/tree/main/icode.js), frontend code generation is implemented in pure Rust with no dependency on a host Node or Bun runtime:
+Following the static compilation style of [icode.js](https://atomgit.com/i18n-site/rs/tree/main/icode.js), frontend code generation is implemented in pure Rust with no dependency on the host Node or Bun runtime:
 
-- Structs and tuples retain their compact positional-array representation; at compile time, repeatedly used native combinators are extracted into shared _e.js and _d.js; same-wire-signature types are automatically re-exported for reuse, enabling tree-shaking by the bundler on demand.
-- A field-index constant object is generated in sync with each struct, supporting both array destructuring and name-based field access via index constants, with zero object-wrapping overhead.
-- Payload-less enums generate named integer constant objects; payload-carrying enums generate discriminated tuple unions; business error enums and structs are automatically bound to the error decoder of the corresponding call.
-- Each interface file imports the basic invocation primitives from ./_.js, automatically binding the function ID, input encoder, output decoder, and error decoder.
-- It also synchronously generates complete .d.ts declaration files, using TypeScript named tuples to preserve all field names, field-index constant types, and enum variant definitions.
-- Extracts doc comments from Rust source and automatically passes them through to functions, parameters, structs, fields, and enum variants in the generated .js and .d.ts files.
+- The `todo` route generates `web/ui/Todo.hix/api.js` and `api.d.ts`. The root route is placed in `Root.hix/`. Calling modules import `req`, `reqCap`, `stream`, and `streamCap` as needed from `../hix/_.js`.
+- Structs and tuples are represented as arrays; field indices and enum numbers are exported as numeric constants. Definitions shared across routes are placed in `api.hix/`.
+- `api.d.ts` preserves named tuples, enum union types, and function signatures. Rust doc comments are emitted into both the JS and type declaration files.
 
-## Frontend ergonomics
+## Frontend integration
+
+### Installing the UI and backend integration separately
+
+Import the generated `./api.js` in `web/ui/Todo.hix/_.js` and register the request callback with `Todo`. The generator preserves hand-written `_.js` files. At publish time, `Todo` depends only on the UI module, while `Todo.hix` depends on `Todo` and `hix`.
+
+CAPTCHA follows the same convention. Run `webc add Captcha` to supply your own callback. Run `webc add Captcha.hix` to install both the UI and backend integration; see [Captcha.hix](https://webc.site/zh/ui/Captcha.hix) for an initialization example.
 
 ### Runtime configuration
 
-The frontend runtime ./_.js exports State, StatusError, and the following environment configuration hooks:
+Configure the URL, CAPTCHA, and status callback separately at the site entry point. Each module uses its own `set(numeric_constant, value)`. Initialization and generated code should import the same client entry point. The example below uses the demo's own CAPTCHA popup.
 
 ```js
-import { onStatus, setBase, setBatchCfg, setCaptcha, State } from './_.js'
+import {
+  NET_BASE, netSet, SOLVE, captchaSet, STATE_RATE_LIMIT, statusSet
+} from './ui/hix/_.js'
+import captchaSolve from './captcha/_.js'
+import { captchaLoad } from './net.js'
 
-// Set the API base address or route prefix
-setBase('/api')
-
-// Optional: adjust the batch limit (default: up to 64 items and 256 KiB per batch).
-setBatchCfg({ maxLen: 64, maxBytes: 256 * 1024 })
-
-// Register asynchronous CAPTCHA popup logic; each trigger invokes it separately without merging
-setCaptcha(async (challenge) => {
-  const token = await openCaptchaModal(challenge)
-  return token
-})
-
-// Register a global status-code hook; the return value can be used to unsubscribe.
-const off = onStatus(State.NeedSignin, () => {
-  location.href = '/login'
+netSet(NET_BASE, '/api')
+captchaSet(SOLVE, captchaSolve(captchaLoad))
+const off = statusSet(STATE_RATE_LIMIT, () => {
+  console.warn('Requests are too frequent')
 })
 ```
 
+In this example, `captchaLoad(signal)` fetches the challenge bytes, and `captchaSolve(captchaLoad)` returns the popup handler function. The client passes in `(challenge, signal, submit)`. The popup calls `await submit(answer)`, returning `true` on success or a new challenge when a retry is needed. Calling `off()` removes the rate-limiting listener.
+
 ### Business calls and automatic batching
 
-Generated frontend functions behave identically to regular async functions; the runtime maintains a pending queue per route and supports passing signal and headers via an optional trailing parameter:
+The code below calls the interface generated by the [To-Do example](https://atomgit.com/net3/hix/tree/main/demo). Optional parameters at the end are a list of numeric-constant-and-value tuples.
 
 ```js
-import { info, profile, User } from './pub.js'
-import { complete, signin, SigninErr } from './auth.js'
+import { REQ_SIGNAL } from './ui/hix/_.js'
+import { TODO_TITLE, list, progress, who } from './ui/Todo.hix/api.js'
 
-// Calls to the same route within the same event loop are automatically merged into a single PUT via microtasks
-const [user, userProfile] = await Promise.all([
-  info(1),
-  profile(),
-])
-// Fields can be accessed via destructuring or struct-index constants, with no additional wrapper objects
-const [uid, name] = user
-console.log(uid, name, user[User.name])
+const [items, device] = await Promise.all([list(), who()])
+console.log(device)
+for (const item of items) console.log(item[TODO_TITLE])
 
-// Strongly typed business errors are automatically decoded and then thrown
-try {
-  await signin('a@example.com', '123')
-} catch (err) {
-  if (err === SigninErr.BadPassword) {
-    console.log('Incorrect password')
-  }
-}
-
-// Server-side streaming pushes return an AsyncIterable and support active cancellation via AbortSignal
 const ac = new AbortController()
-for await (const chunk of complete('Hello', { signal: ac.signal })) {
-  processChunk(chunk)
+for await (const step of progress(10, 100, [[REQ_SIGNAL, ac.signal]])) {
+  console.log(step)
+  if (step === 5) break
 }
 ```
 
 Batching and direct-send rules:
 
-- Unary calls on the same route are enqueued, and a microtask is scheduled on the first item to flush the queue in bulk; when the queue item count or encoded byte count reaches the limit, the batch is sent immediately.
-- Retry calls carrying the captcha header c, oversized payloads exceeding the single-batch byte threshold, and server-side streaming calls automatically bypass the batch queue and issue independent PUT requests, preventing a frontend cancellation of a streaming request from inadvertently cutting short short calls in the same batch.
+- Individual calls on the same route are enqueued. The first entry schedules a microtask to batch-flush the queue. When the queue entry count or encoded byte count reaches its limit, the batch is sent immediately.
+- Calls with a non-empty extension list, CAPTCHA retries, requests that hit the per-batch byte threshold, and streaming calls are all sent independently.
 
-## Dynamic Certificate Cache
+Certificate caching, connection draining, and hot restart are provided by the underlying [hio](https://atomgit.com/net3/hio).
 
-For multi-domain TLS and QUIC scenarios, provides a certificate-loading contract and a single-core lock-free cache:
+## Building this workspace
 
-- Decoupled storage adaptation: hio_cert_trait::CertLoader does not require a Send bound, so the underlying layer can directly hold a thread-local connection pool; load accepts an optional SNI (returns CertScope::Default when SNI is absent) and supports Exact and Wildcard scopes.
-- Concurrent coalescing and eviction: hio_cert::CertStore is shared via a per-core Rc; concurrent cold loads for the same domain are coalesced into a single upstream fetch with timeout control; supports S3-FIFO and LRU eviction policies, negative caching for empty results and errors, and background periodic cleanup.
-- Expiry-safe removal: when an expired certificate is detected, an ExpiredCert containing the leaf certificate's SHA-256 fingerprint is passed to CertLoader::remove, preventing accidental deletion of a newly issued certificate under concurrent renewal.
-- Cross-protocol reuse: the same CertStore generates and caches TCP and QUIC server configurations via resolve_tcp and resolve_quic according to the configured ALPN lists, and implements the SniResolve interface for direct integration with the TLS handshake.
+These crates reference the runtime through a combination of `path` dependencies and registry `version` dependencies, so a copy of [hio](https://atomgit.com/net3/hio) must be checked out alongside the current repository. `cargo publish` strips path dependencies while retaining version dependencies, so the local directory layout does not affect published artifacts.
 
-## Graceful shutdown and zero-interruption restarts
+## Local testing
 
-### Shutdown signals and connection draining
+Run `bun i` in the repository root and ensure that the Rust dependencies required for offline builds are cached locally. Adding `tsc` to `PATH` also allows you to check the generated type declarations.
 
-The server monitors interrupt and termination signals via hio_signal::ShutdownFlag (Server::with_shutdown_flag or the façade Server::with_ctrl_c):
-
-- Upon receiving the signal, immediately stop accepting new connections, wake up and close idle long-lived connections; simultaneously send GOAWAY frames to active HTTP/2 and HTTP/3 connections to notify clients to migrate.
-- Wait for in-flight requests and active streams to complete naturally within the drain_timeout window, then gracefully reclaim remaining connections and terminate the process on timeout.
-
-### Linux Hot Restart and systemd Integration
-
-Targeting a Linux per-core independent event-loop architecture, hio_restart and hio_quic_dcid work together to achieve zero-packet-loss hot restart:
-
-- Kernel-level traffic splitting and TCP migration: each worker core listens on the port via SO_REUSEPORT; on Linux, KernelRouter creates a shared map and attaches a BpfProg (BPF_PROG_TYPE_SK_REUSEPORT). Once the new instance is ready, the active_gen generation is switched to route new connections to the new process, while net.ipv4.tcp_migrate_req migrates handshake connections not yet retrieved by accept.
-- DCID-based QUIC routing: the QUIC server encodes the magic version, generation number, and worker core ID into the destination connection identifier DcidRoute. During the upgrade window, the eBPF program routes long-header handshake packets to the new generation and short-header data packets carrying the old generation back to the corresponding core of the old process, which cooperates by issuing HTTP/3 GOAWAY to guide client migration.
-- systemd coordination flow: the service unit uses Type=notify mode; SdNotify reports Ready, Reloading, and Stopping states to systemd, and hands off the BPF map file descriptor via a Unix domain socket before notifying the old instance to drain.
-- Development machine and restricted environment fallback: on macOS or in environments lacking CAP_BPF / CAP_NET_ADMIN privileges, the system automatically degrades to handing off the listening file descriptor via a Unix domain socket SCM_RIGHTS (handoff_listener) and completes connection draining in conjunction with GOAWAY.
-
-## Building This Workspace
-
-The crates depend on the runtime through a `path` requirement next to a registry `version`, so a checkout of [hio](https://atomgit.com/net3/hio) must sit beside this repository. `cargo publish` drops the path and keeps the version requirement, so the local layout does not change the release.
+- `./test.sh` runs Rust tests with all features enabled using cargo-nextest.
+- `./test.sh -p higen --test generate scan::` runs only the generator's scanning tests. Protocol and device tests can be selected separately with `-p hix --test wire` and `-p hix_cookie --test device`.
+- `bun test test/e2e/e2e.test.js` uses the test service's Cargo manifest and lock file in a temporary directory to regenerate the Rust distributor and browser modules, then starts the service to verify. Before the first run, execute `./demo/ui.sh` to install the browser runtime. Before compiling the test service in isolation, first run `cargo run -p higen --bin higen -- test/e2e/e2e_srv -j target/e2e-ui`.
+- `./gate.sh --strict` checks formatting, Clippy, browser end-to-end tests, documentation, and Rust tests; no retries on failure.
 

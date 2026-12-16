@@ -15,7 +15,7 @@ use hio_quic_dcid::DcidRoute;
 use hio_signal::ShutdownFlag;
 use hio_srv::{H3Cfg, MethodFilter, Router, Server, SrvCfg};
 use hio_udp::UdpSock;
-use hix::{CallLi, Ctx, FrameTx, RpcHandler, RpcService, SetCookie, State};
+use hix::{CallLi, Ctx, FrameTx, FuncMeta, RpcHandler, RpcService, SetCookie, State};
 use hix_test::{assert_unary, encode_call};
 use rustls::{
   ClientConfig, RootCertStore, ServerConfig,
@@ -158,8 +158,18 @@ fn rpc_batch_stream_and_cookie_over_h3() {
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, func_id: u32) -> bool {
-    func_id == 3
+  fn func_meta(&self, func_id: u32) -> &'static FuncMeta {
+    match func_id {
+      3 => &FuncMeta {
+        writes_head: true,
+        ..FuncMeta::DEFAULT
+      },
+      2 => &FuncMeta {
+        is_stream: true,
+        ..FuncMeta::DEFAULT
+      },
+      _ => &FuncMeta::DEFAULT,
+    }
   }
 
   async fn call(&self, ctx: Rc<Ctx>, func_id: u32, call_id: u32, _arg: Vec<u8>, tx: FrameTx) {

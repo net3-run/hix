@@ -19,8 +19,10 @@ use crate::{
   error::{ApiErr, Result as ApiResult},
   frame::frame_buf,
   log_fmt::{
-    ArgBuf, CallLogRec, CallOutcome, FuncMeta, LogArg, StreamFrameRec, emit_call, emit_stream_frame,
+    ArgBuf, CallLogRec, CallOutcome, LogArg, StreamFrameRec, call_level, emit_call,
+    emit_stream_frame,
   },
+  service::FuncMeta,
   state::State,
 };
 
@@ -44,12 +46,17 @@ pub(crate) struct BatchShared {
 
 impl BatchShared {
   /// Builds the shared state of one batch.
-  pub(crate) fn new(tx: ChunkTx, ctx: Rc<Ctx>, pending_head_cnt: usize) -> Self {
+  pub(crate) fn new(tx: ChunkTx, ctx: Rc<Ctx>) -> Self {
     Self {
       tx,
       ctx,
-      pending_head_cnt: Cell::new(pending_head_cnt),
+      pending_head_cnt: Cell::new(0),
     }
+  }
+
+  /// Whether the response must wait for header writers.
+  pub(crate) fn has_head_writers(&self) -> bool {
+    self.pending_head_cnt.get() != 0
   }
 
   /// Accounts one finished write-head call and releases the head at zero.
@@ -75,7 +82,7 @@ impl BatchShared {
 /// Static and per-service logging configuration for one spawned call.
 pub(crate) struct CallLogMeta {
   /// Function source metadata.
-  pub(crate) meta: FuncMeta,
+  pub(crate) meta: &'static FuncMeta,
   /// Wire function id.
   pub(crate) func_id: u32,
   /// Per-core batch sequence number.
@@ -152,13 +159,16 @@ pub struct FrameTx {
 
 impl FrameTx {
   /// Builds the sender of one call.
-  pub(crate) fn new(call_id: u32, shared: Rc<BatchShared>, head: bool, log: CallLogMeta) -> Self {
+  pub(crate) fn new(call_id: u32, shared: Rc<BatchShared>, log: CallLogMeta) -> Self {
+    if log.meta.writes_head {
+      shared.pending_head_cnt.update(|n| n + 1);
+    }
     let track_time = any_level_enabled(log.meta.target);
     let start = track_time.then(Instant::now);
     Self {
       call: Rc::new(CallState {
         call_id,
-        head_pending: Cell::new(head),
+        head_pending: Cell::new(log.meta.writes_head),
         shared,
         log,
         start,
@@ -172,53 +182,41 @@ impl FrameTx {
     }
   }
 
-  /// Whether generated code should format arguments eagerly before dispatch.
-  #[inline]
-  pub fn wants_arg_eager(&self, target: &str) -> bool {
-    self.call.log.log_arg == LogArg::Always && log_enabled!(target: target, Level::Info)
-  }
-
-  /// Whether generated code should format a business error detail string.
-  #[inline]
-  pub fn wants_err_log(&self, target: &str) -> bool {
-    log_enabled!(target: target, Level::Warn)
-  }
-
-  /// Whether generated code should re-decode and format arguments after the call
-  /// (used when `OnErrorOrSlow` skipped eager formatting, or `Info` was off).
-  #[inline]
-  pub fn wants_arg_late(&self, target: &str, err: bool) -> bool {
-    if self.call.log.log_arg == LogArg::Never || self.call.arg_text.borrow().is_some() {
-      return false;
+  /// Formats arguments before the call when eager logging is enabled.
+  pub fn log_arg(&self, write: impl FnOnce(&mut ArgBuf)) {
+    let log = &self.call.log;
+    if log.log_arg == LogArg::Always && log_enabled!(target: log.meta.target, Level::Info) {
+      self.call.arg_text.replace(Some(self.format_log(write)));
     }
-    if err {
-      return log_enabled!(target: target, Level::Warn);
+  }
+
+  /// After sending the terminal frame, format arguments only for a slow or
+  /// failed call that skipped eager formatting.
+  pub fn log_arg_late(&self, write: impl FnOnce(&mut ArgBuf)) {
+    let log = &self.call.log;
+    if log.log_arg == LogArg::Never || self.call.arg_text.borrow().is_some() {
+      return;
     }
-    self.call.is_slow_now() && log_enabled!(target: target, Level::Warn)
+    let Some(state) = self.call.terminal.get() else {
+      return;
+    };
+    let level = call_level(state, self.call.is_slow_now());
+    if level != Level::Info && log_enabled!(target: log.meta.target, level) {
+      self.call.arg_text.replace(Some(self.format_log(write)));
+    }
   }
 
-  /// Allocates a bounded buffer sized for argument formatting.
-  #[inline]
-  pub fn arg_buf(&self) -> ArgBuf {
-    ArgBuf::new(self.call.log.log_arg_max)
+  /// Formats the error detail at the level of the outgoing status.
+  pub fn log_err(&self, state: State, write: impl FnOnce(&mut ArgBuf)) {
+    if log_enabled!(target: self.call.log.meta.target, call_level(state, false)) {
+      self.call.err_detail.replace(Some(self.format_log(write)));
+    }
   }
 
-  /// Allocates a bounded buffer sized for business error formatting.
-  #[inline]
-  pub fn err_buf(&self) -> ArgBuf {
-    ArgBuf::new(self.call.log.log_arg_max)
-  }
-
-  /// Stores formatted argument text for the terminal call log.
-  #[inline]
-  pub fn set_arg_log(&self, text: String) {
-    *self.call.arg_text.borrow_mut() = Some(text);
-  }
-
-  /// Stores formatted error or decode-failure text for the terminal call log.
-  #[inline]
-  pub fn set_err_log(&self, text: String) {
-    *self.call.err_detail.borrow_mut() = Some(text);
+  fn format_log(&self, write: impl FnOnce(&mut ArgBuf)) -> String {
+    let mut buf = ArgBuf::new(self.call.log.log_arg_max);
+    write(&mut buf);
+    buf.finish()
   }
 
   /// Resolves once the HTTP response stream receiver is dropped.
@@ -272,8 +270,8 @@ impl FrameTx {
 
   /// Sends one frame.
   ///
-  /// A frame after a terminal one is ignored: `Ok`, `Err`, `StreamEnd` and
-  /// every status end the call, so only `StreamItem` may repeat.
+  /// Terminal frames are idempotent. A subsequent stream item reports
+  /// [`StreamClosed`] so a detached producer can stop.
   ///
   /// A write-head call never blocks while the head is still deferred: when the
   /// channel is full it first leaves the barrier, so the connection writer can
@@ -283,22 +281,13 @@ impl FrameTx {
   ///
   /// Returns [`StreamClosed`] once the connection writer dropped the body.
   pub async fn send_state(&self, state: State, payload: Vec<u8>) -> Result<(), StreamClosed> {
-    let Some(guard) = self.begin(state) else {
-      return Ok(());
-    };
-    let payload_len = payload.len();
-    let res = self
-      .enqueue(frame_buf(self.call.call_id, state, &payload))
-      .await;
-    guard.commit();
-    if res.is_ok() {
-      self.call.add_resp_byte(payload_len);
-    }
-    if state == State::StreamItem {
-      let seq = self.next_item_seq();
-      self.log_raw_stream_frame(seq, payload_len, res.is_err());
-    }
-    res
+    self
+      .send_frame(
+        state,
+        move |id| (frame_buf(id, state, &payload), payload.len()),
+        ArgBuf::byte_len,
+      )
+      .await
   }
 
   /// Sends one status frame without a payload.
@@ -316,10 +305,7 @@ impl FrameTx {
   ///
   /// Returns [`StreamClosed`] once the connection writer dropped the body.
   pub async fn ok<T: Encode + ?Sized>(&self, val: &T) -> Result<(), StreamClosed> {
-    match self.send_encoded(State::Ok, val).await {
-      Some((res, _)) => res,
-      None => Ok(()),
-    }
+    self.send_encoded(State::Ok, val, None).await
   }
 
   /// Sends the terminal frame of a unary call.
@@ -373,92 +359,71 @@ impl FrameTx {
     }
   }
 
-  /// Marks a terminal frame and returns a guard that rolls back on cancel.
-  fn begin(&self, state: State) -> Option<BeginGuard<'_>> {
-    if self.call.terminal.get().is_some() {
-      return None;
-    }
-    let rollback = state.is_terminal().then(|| {
-      self.call.terminal.set(Some(state));
-      self.call.as_ref()
-    });
-    Some(BeginGuard(rollback))
-  }
-
-  /// Increments and returns the 1-based stream item sequence number.
-  #[inline]
-  fn next_item_seq(&self) -> u32 {
-    let seq = self.call.item_cnt.get().saturating_add(1);
-    self.call.item_cnt.set(seq);
-    seq
-  }
-
-  /// Encodes and sends one value without an intermediate payload vector.
-  ///
-  /// Returns `None` if a terminal frame already closed the call.
+  /// The encoder scratch buffer is released before the first await.
   async fn send_encoded<T: Encode + ?Sized>(
     &self,
     state: State,
     val: &T,
-  ) -> Option<(Result<(), StreamClosed>, usize)> {
-    let guard = self.begin(state)?;
-    let (buf, raw_len) = ENC_BUF.with_borrow_mut(|enc| {
-      let raw = enc.encode(val);
-      (frame_buf(self.call.call_id, state, raw), raw.len())
-    });
+    fmt_item: Option<ItemFmtFn<T>>,
+  ) -> Result<(), StreamClosed> {
+    self
+      .send_frame(
+        state,
+        |id| {
+          ENC_BUF.with_borrow_mut(|enc| {
+            let raw = enc.encode(val);
+            (frame_buf(id, state, raw), raw.len())
+          })
+        },
+        |buf, len| match fmt_item {
+          Some(fmt) => fmt(buf, val),
+          None => buf.byte_len(len),
+        },
+      )
+      .await
+  }
+
+  /// Reserve a terminal slot before enqueueing. Cancellation restores it so
+  /// the timeout path can still send the final frame.
+  async fn send_frame(
+    &self,
+    state: State,
+    build: impl FnOnce(u32) -> (LocalBuf, usize),
+    fmt: impl FnOnce(&mut ArgBuf, usize),
+  ) -> Result<(), StreamClosed> {
+    if self.call.terminal.get().is_some() {
+      return if state == State::StreamItem {
+        Err(StreamClosed)
+      } else {
+        Ok(())
+      };
+    }
+    let guard = BeginGuard(state.is_terminal().then(|| {
+      self.call.terminal.set(Some(state));
+      self.call.as_ref()
+    }));
+    let (buf, len) = build(self.call.call_id);
     let res = self.enqueue(buf).await;
     guard.commit();
     if res.is_ok() {
-      self.call.add_resp_byte(raw_len);
+      self.call.add_resp_byte(len);
     }
-    Some((res, raw_len))
+    if state == State::StreamItem {
+      self.record_item(len, res.is_err(), fmt);
+    }
+    res
   }
 
-  /// Logs one frame written via raw `send_state(State::StreamItem, ...)`.
-  fn log_raw_stream_frame(&self, seq: u32, byte_cnt: usize, closed: bool) {
-    if !self.stream_frame_enabled(closed) {
-      return;
-    }
-    let mut arg = ArgBuf::new(self.call.log.log_arg_max);
-    arg.byte_len(byte_cnt);
-    let val = arg.finish();
-    self.emit_frame_record(seq, byte_cnt, &val, closed);
-  }
-
-  /// Logs one frame written via typed [`StreamTx::send`].
-  fn log_typed_stream_frame<T>(
-    &self,
-    seq: u32,
-    byte_cnt: usize,
-    item: &T,
-    fmt_item: Option<ItemFmtFn<T>>,
-    closed: bool,
-  ) {
-    if !self.stream_frame_enabled(closed) {
-      return;
-    }
-    let mut arg = ArgBuf::new(self.call.log.log_arg_max);
-    if let Some(fmt_fn) = fmt_item {
-      fmt_fn(&mut arg, item);
-    } else {
-      arg.byte_len(byte_cnt);
-    }
-    let val = arg.finish();
-    self.emit_frame_record(seq, byte_cnt, &val, closed);
-  }
-
-  /// Whether per-frame stream logging should run for the current outcome.
-  #[inline]
-  fn stream_frame_enabled(&self, closed: bool) -> bool {
-    if !self.call.log.log_stream_frame {
-      return false;
-    }
+  /// Count items even when formatting individual stream frames is disabled.
+  fn record_item(&self, byte_cnt: usize, closed: bool, fmt: impl FnOnce(&mut ArgBuf, usize)) {
+    let seq = self.call.item_cnt.get().saturating_add(1);
+    self.call.item_cnt.set(seq);
     let level = if closed { Level::Warn } else { Level::Info };
-    log_enabled!(target: self.call.log.meta.target, level)
-  }
-
-  /// Computes inter-frame timing and emits one stream frame log record.
-  fn emit_frame_record(&self, seq: u32, byte_cnt: usize, val: &str, closed: bool) {
+    let log = &self.call.log;
+    if !log.log_stream_frame || !log_enabled!(target: log.meta.target, level) {
+      return;
+    }
+    let val = self.format_log(|buf| fmt(buf, byte_cnt));
     let now = Instant::now();
     let elapsed = self
       .call
@@ -470,29 +435,29 @@ impl FrameTx {
       .get()
       .map_or(Duration::ZERO, |prev| now.saturating_duration_since(prev));
     self.call.last_frame.set(Some(now));
-    emit_stream_frame(&StreamFrameRec {
-      meta: self.call.log.meta,
-      func_id: self.call.log.func_id,
-      req_id: self.call.log.req_id,
-      call_id: self.call.call_id,
-      ip: self.call.log.ip,
-      seq,
-      delta,
-      elapsed,
-      byte_cnt,
-      val,
-      closed,
-    });
+    emit_stream_frame(
+      level,
+      &StreamFrameRec {
+        meta: self.call.log.meta,
+        func_id: self.call.log.func_id,
+        req_id: self.call.log.req_id,
+        call_id: self.call.call_id,
+        ip: self.call.log.ip,
+        seq,
+        delta,
+        elapsed,
+        byte_cnt,
+        val: &val,
+        closed,
+      },
+    );
   }
 
   /// Sends one terminal error frame, encoding a business error in place.
   async fn send_err<E: Encode>(&self, err: ApiErr<E>) -> Result<(), StreamClosed> {
     match err {
       ApiErr::Status(state, raw) => self.send_state(state, raw).await,
-      ApiErr::Biz(err) => match self.send_encoded(State::Err, &err).await {
-        Some((res, _)) => res,
-        None => Ok(()),
-      },
+      ApiErr::Biz(err) => self.send_encoded(State::Err, &err, None).await,
     }
   }
 
@@ -541,16 +506,12 @@ impl<T: Encode> StreamTx<T> {
   ///
   /// # Errors
   ///
-  /// Returns [`StreamClosed`] once the connection writer dropped the body.
+  /// Returns [`StreamClosed`] after a terminal frame or a disconnect.
   pub async fn send(&self, item: &T) -> Result<(), StreamClosed> {
-    let Some((res, raw_len)) = self.tx.send_encoded(State::StreamItem, item).await else {
-      return Ok(());
-    };
-    let seq = self.tx.next_item_seq();
     self
       .tx
-      .log_typed_stream_frame(seq, raw_len, item, self.fmt_item, res.is_err());
-    res
+      .send_encoded(State::StreamItem, item, self.fmt_item)
+      .await
   }
 }
 
@@ -609,13 +570,12 @@ mod tests {
         tx.send(frame_buf(1, State::StreamItem, b"x"))
           .await
           .expect("fill");
-        let shared = Rc::new(BatchShared::new(tx, ctx, 0));
+        let shared = Rc::new(BatchShared::new(tx, ctx));
         let frame_tx = FrameTx::new(
           1,
           shared,
-          false,
           CallLogMeta {
-            meta: FuncMeta::fallback(false),
+            meta: &FuncMeta::DEFAULT,
             func_id: 1,
             req_id: 1,
             ip: IpAddr::V4(Ipv4Addr::LOCALHOST),
@@ -626,6 +586,7 @@ mod tests {
           },
         );
         let log_tx = frame_tx.clone();
+        let producer = frame_tx.stream_tx::<u32>();
         {
           let mut send_ok = pin!(frame_tx.ok(&42u32));
           let mut tick = pin!(yield_now());
@@ -642,6 +603,7 @@ mod tests {
             .send_status(State::Timeout)
             .await
             .expect("send timeout");
+          assert!(producer.send(&7).await.is_err());
         })
         .detach();
         Response::stream(body)

@@ -14,10 +14,10 @@ use hio_srv::{Ctx as SrvCtx, Handler, Response, StreamBody};
 use hio_srv_mw::real_ip_of;
 
 use crate::{
-  call::{CallLi, DEFAULT_BATCH_LIMIT, RpcCfg},
+  call::{CallLi, RpcCfg},
   ctx::Ctx,
   frame::Frame,
-  log_fmt::{BatchErrRec, FuncMeta, LogArg, emit_batch_err},
+  log_fmt::{BatchErrRec, CALL_TARGET, emit_batch_err},
   state::State,
   tx::{BatchShared, CallLogMeta, FrameTx},
 };
@@ -40,24 +40,46 @@ fn next_req_id() -> u64 {
 /// Chunks buffered between the call tasks and the connection writer.
 const FRAME_CHAN_CAP: usize = 32;
 
-/// One grouped RPC handler.
-///
-/// A generated dispatcher implements it: `writes_head` answers from the
-/// compile-time signature table, and `call` decodes the argument, runs the
-/// business function and writes the terminal frames.
-pub trait RpcHandler {
-  /// Whether a call to `func_id` may append response headers.
+/// Static dispatch and logging metadata for one RPC function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FuncMeta {
+  /// Whether to apply the stream timeout instead of the unary timeout.
+  pub is_stream: bool,
+  /// Whether this call can change the HTTP status or headers.
   ///
-  /// Such a call must set every response field before writing its first frame:
-  /// under channel backpressure the head may be released as soon as a frame
-  /// cannot be queued, and a field added afterwards misses the wire.
-  fn writes_head(&self, func_id: u32) -> bool;
+  /// Set all fields before sending the first frame. Under backpressure a
+  /// blocked sender can release the response head before the call returns.
+  pub writes_head: bool,
+  /// Qualified function name, or `None` to log the numeric function id.
+  pub name: Option<&'static str>,
+  /// Log target such as `"hix::todo"`.
+  pub target: &'static str,
+  /// Package-relative source file path when known.
+  pub file: Option<&'static str>,
+  /// 1-based source line number when known.
+  pub line: Option<u32>,
+}
 
-  /// Static source metadata of `func_id` used for structured call logging.
-  #[inline]
-  fn func_meta(&self, func_id: u32) -> Option<FuncMeta> {
-    let _ = func_id;
-    None
+impl FuncMeta {
+  /// A unary call without response header changes or source information.
+  pub const DEFAULT: Self = Self {
+    is_stream: false,
+    writes_head: false,
+    name: None,
+    target: CALL_TARGET,
+    file: None,
+    line: None,
+  };
+}
+
+/// One grouped RPC handler.
+pub trait RpcHandler {
+  /// Returns the dispatch policy and log source for one function.
+  ///
+  /// Generated handlers derive both flags from the function signature.
+  /// Unknown ids use [`FuncMeta::DEFAULT`] and are rejected by [`Self::call`].
+  fn func_meta(&self, _func_id: u32) -> &'static FuncMeta {
+    &FuncMeta::DEFAULT
   }
 
   /// Runs one call and writes its frames through `tx`.
@@ -93,66 +115,10 @@ impl<H> RpcService<H> {
     }
   }
 
-  /// Replaces the batch limits.
+  /// Applies batch limits, timeouts, cancellation and logging settings.
   #[inline]
   pub fn with_cfg(mut self, cfg: RpcCfg) -> Self {
     self.cfg = cfg;
-    self
-  }
-
-  /// Replaces the maximum call count of one batch.
-  #[inline]
-  pub fn with_batch_limit(mut self, limit: usize) -> Self {
-    self.cfg.batch_limit = limit;
-    self
-  }
-
-  /// Sets the timeout applied to each unary call.
-  #[inline]
-  pub fn with_call_timeout(mut self, limit: Option<Duration>) -> Self {
-    self.cfg.call_timeout = limit;
-    self
-  }
-
-  /// Sets the timeout applied to each server-streaming call.
-  #[inline]
-  pub fn with_stream_timeout(mut self, limit: Option<Duration>) -> Self {
-    self.cfg.stream_timeout = limit;
-    self
-  }
-
-  /// Sets the threshold past which successful calls upgrade to `Warn`.
-  #[inline]
-  pub fn with_slow_threshold(mut self, threshold: Option<Duration>) -> Self {
-    self.cfg.slow_threshold = threshold;
-    self
-  }
-
-  /// Sets the policy controlling when call arguments are formatted into logs.
-  #[inline]
-  pub fn with_log_arg(mut self, policy: LogArg) -> Self {
-    self.cfg.log_arg = policy;
-    self
-  }
-
-  /// Sets the maximum byte budget for formatted call arguments and stream items.
-  #[inline]
-  pub fn with_log_arg_max(mut self, max: usize) -> Self {
-    self.cfg.log_arg_max = max;
-    self
-  }
-
-  /// Controls whether individual stream frames emit log records.
-  #[inline]
-  pub fn with_log_stream_frame(mut self, enabled: bool) -> Self {
-    self.cfg.log_stream_frame = enabled;
-    self
-  }
-
-  /// Controls whether closing the HTTP stream cancels active sub-call futures.
-  #[inline]
-  pub fn with_cancel_on_close(mut self, enabled: bool) -> Self {
-    self.cfg.cancel_on_close = enabled;
     self
   }
 }
@@ -194,34 +160,13 @@ impl<H: RpcHandler + 'static> RpcService<H> {
       extra_li,
     } = call_li;
     let ctx = Rc::new(Ctx::from_srv(srv, extra_li));
-    // Resolve each flag once. Default-sized batches need no heap storage.
-    let mut stack = [false; DEFAULT_BATCH_LIMIT];
-    let mut heap;
-    let head_li = if func_li.len() <= stack.len() {
-      &mut stack[..func_li.len()]
-    } else {
-      heap = vec![false; func_li.len()];
-      &mut heap[..]
-    };
-    let mut pending_head_cnt = 0;
-    for (head, &func_id) in head_li.iter_mut().zip(&func_li) {
-      *head = self.handler.writes_head(func_id);
-      pending_head_cnt += usize::from(*head);
-    }
-    let deferred = pending_head_cnt > 0;
     let (tx, body) = StreamBody::channel(FRAME_CHAN_CAP);
-    let shared = Rc::new(BatchShared::new(tx, Rc::clone(&ctx), pending_head_cnt));
+    let shared = Rc::new(BatchShared::new(tx, Rc::clone(&ctx)));
     let cfg = self.cfg;
-    for (((call_id, func_id), arg), &head) in id_li
-      .into_iter()
-      .zip(func_li)
-      .zip(arg_li)
-      .zip(head_li.iter())
-    {
-      let meta = self
-        .handler
-        .func_meta(func_id)
-        .unwrap_or_else(|| FuncMeta::fallback(false));
+    // spawn_local queues tasks on this core. Synchronous dispatch registers
+    // every header writer before any call can run and release the head.
+    for ((call_id, func_id), arg) in id_li.into_iter().zip(func_li).zip(arg_li) {
+      let meta = self.handler.func_meta(func_id);
       let timeout_limit = if meta.is_stream {
         cfg.stream_timeout
       } else {
@@ -232,7 +177,6 @@ impl<H: RpcHandler + 'static> RpcService<H> {
       let frame_tx = FrameTx::new(
         call_id,
         Rc::clone(&shared),
-        head,
         CallLogMeta {
           meta,
           func_id,
@@ -255,21 +199,11 @@ impl<H: RpcHandler + 'static> RpcService<H> {
       };
       spawn_local(run_call(call, guard, timeout_limit, cfg.cancel_on_close)).detach();
     }
-    let mut resp = if deferred {
+    if shared.has_head_writers() {
       Response::stream_deferred(body)
     } else {
       Response::stream(body)
-    };
-    if !deferred {
-      // A deferred batch applies these fields when the barrier releases.
-      if let Some(status) = ctx.status_override() {
-        resp = resp.with_status(status);
-      }
-      for (name, val) in ctx.take_header_li() {
-        resp = resp.header(name, val);
-      }
     }
-    resp
   }
 }
 

@@ -1,7 +1,7 @@
 //! Bounded readable formatting and `log` emitters for RPC calls and stream frames.
 
 use core::{
-  fmt::{Debug, Display, Formatter, Result as FmtResult, Write},
+  fmt::{Display, Formatter, Result as FmtResult, Write},
   net::IpAddr,
   str::from_utf8_unchecked,
   time::Duration,
@@ -16,7 +16,7 @@ use log::{
   log_enabled, logger,
 };
 
-use crate::state::State;
+use crate::{service::FuncMeta, state::State};
 
 /// Default log target when a handler does not provide [`FuncMeta`].
 pub const CALL_TARGET: &str = "hix::call";
@@ -36,38 +36,10 @@ pub enum LogArg {
   #[default]
   Always,
   /// Skips argument formatting on fast successful calls; re-decodes and formats
-  /// only when the call errors, times out, aborts or exceeds the slow threshold.
+  /// when the handler returns an error or exceeds the slow threshold.
   OnErrorOrSlow,
   /// Never formats request arguments.
   Never,
-}
-
-/// Static source metadata attached to one RPC function by code generation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FuncMeta {
-  /// Qualified function name such as `"todo::add"`.
-  pub name: &'static str,
-  /// Log target such as `"hix::todo"`.
-  pub target: &'static str,
-  /// Package-relative source file path when known.
-  pub file: Option<&'static str>,
-  /// 1-based source line number when known.
-  pub line: Option<u32>,
-  /// Whether the function returns a server stream via `StreamTx`.
-  pub is_stream: bool,
-}
-
-impl FuncMeta {
-  /// Fallback metadata built from a numeric `func_id`.
-  pub(crate) fn fallback(is_stream: bool) -> Self {
-    Self {
-      name: "rpc",
-      target: CALL_TARGET,
-      file: None,
-      line: None,
-      is_stream,
-    }
-  }
 }
 
 /// Borrowed string view accepted by [`ArgBuf::str_val`].
@@ -332,14 +304,6 @@ impl ArgBuf {
     }
   }
 
-  /// Formats a value using its [`Debug`] implementation.
-  #[inline]
-  pub fn debug_val<T: Debug + ?Sized>(&mut self, val: &T) {
-    if !self.truncated {
-      let _ = write!(self, "{val:?}");
-    }
-  }
-
   /// Formats an `Option<T>`.
   pub fn opt_val<T>(&mut self, val: Option<T>, f: impl FnOnce(&mut Self, T)) {
     if self.truncated {
@@ -515,41 +479,6 @@ impl FieldScope<'_> {
   }
 }
 
-/// Whether a parameter or field name looks sensitive and must be redacted.
-pub fn is_sensitive_name(name: &str) -> bool {
-  let bare = name
-    .strip_prefix("r#")
-    .or_else(|| name.strip_prefix("R#"))
-    .unwrap_or(name);
-  const FULL_LI: &[&str] = &[
-    "api_key",
-    "secret_key",
-    "private_key",
-    "access_key",
-    "session_id",
-    "auth_header",
-  ];
-  if FULL_LI.iter().any(|k| bare.eq_ignore_ascii_case(k)) {
-    return true;
-  }
-  const SEG_LI: &[&str] = &[
-    "pwd",
-    "password",
-    "passwd",
-    "passphrase",
-    "secret",
-    "token",
-    "cookie",
-    "credential",
-    "authorization",
-    "apikey",
-    "sid",
-  ];
-  bare
-    .split('_')
-    .any(|seg| SEG_LI.iter().any(|k| seg.eq_ignore_ascii_case(k)))
-}
-
 /// Terminal outcome of one RPC call.
 pub(crate) enum CallOutcome<'a> {
   /// Ended with a wire [`State`] and optional detail.
@@ -566,7 +495,7 @@ pub(crate) enum CallOutcome<'a> {
 /// Fields needed to emit a terminal call log record.
 pub(crate) struct CallLogRec<'a> {
   /// Static or fallback function metadata.
-  pub(crate) meta: FuncMeta,
+  pub(crate) meta: &'static FuncMeta,
   /// Numeric function id (used when `meta` is the fallback).
   pub(crate) func_id: u32,
   /// Per-core batch sequence id.
@@ -592,7 +521,7 @@ pub(crate) struct CallLogRec<'a> {
 /// Fields needed to emit one streaming frame log record.
 pub(crate) struct StreamFrameRec<'a> {
   /// Static or fallback function metadata.
-  pub(crate) meta: FuncMeta,
+  pub(crate) meta: &'static FuncMeta,
   /// Numeric function id.
   pub(crate) func_id: u32,
   /// Per-core batch sequence id.
@@ -639,21 +568,13 @@ impl Display for ReqRef {
 }
 
 /// Stack-only formatter for `<name>` or `fn#<func_id>`.
-struct FuncRef {
-  /// Static function name.
-  name: &'static str,
-  /// Numeric function id when no static metadata exists.
-  func_id: u32,
-  /// Whether static metadata was provided.
-  known: bool,
-}
+struct FuncRef(Option<&'static str>, u32);
 
 impl Display for FuncRef {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-    if self.known {
-      f.write_str(self.name)
-    } else {
-      write!(f, "fn#{}", self.func_id)
+    match self.0 {
+      Some(name) => f.write_str(name),
+      None => write!(f, "fn#{}", self.1),
     }
   }
 }
@@ -750,20 +671,19 @@ impl Display for CallSummary<'_> {
   }
 }
 
+/// Select the same level for lazy formatting and final emission.
+pub(crate) fn call_level(state: State, slow: bool) -> Level {
+  match state {
+    State::Ok | State::StreamEnd if !slow => Level::Info,
+    State::Internal => Level::Error,
+    _ => Level::Warn,
+  }
+}
+
 /// Emits one terminal RPC call log record.
 pub(crate) fn emit_call(rec: &CallLogRec<'_>) {
   let level = match &rec.outcome {
-    CallOutcome::State { state, .. } => match state {
-      State::Ok | State::StreamEnd => {
-        if rec.slow {
-          Level::Warn
-        } else {
-          Level::Info
-        }
-      }
-      State::Internal => Level::Error,
-      _ => Level::Warn,
-    },
+    CallOutcome::State { state, .. } => call_level(*state, rec.slow),
     CallOutcome::Timeout(_) | CallOutcome::Aborted => Level::Warn,
   };
   if !log_enabled!(target: rec.meta.target, level) {
@@ -781,11 +701,7 @@ pub(crate) fn emit_call(rec: &CallLogRec<'_>) {
     limit_ms,
     slow: rec.slow,
   };
-  let func = FuncRef {
-    name: rec.meta.name,
-    func_id: rec.func_id,
-    known: rec.meta.file.is_some() || rec.meta.name != "rpc",
-  };
+  let func = FuncRef(rec.meta.name, rec.func_id);
   let outcome = OutcomeFmt(&rec.outcome);
   let summary = CallSummary {
     func: &func,
@@ -805,22 +721,14 @@ pub(crate) fn emit_call(rec: &CallLogRec<'_>) {
   );
 }
 
-/// Emits one streaming frame log record.
-pub(crate) fn emit_stream_frame(rec: &StreamFrameRec<'_>) {
-  let level = if rec.closed { Level::Warn } else { Level::Info };
-  if !log_enabled!(target: rec.meta.target, level) {
-    return;
-  }
+/// The sender checks the log level before formatting the item.
+pub(crate) fn emit_stream_frame(level: Level, rec: &StreamFrameRec<'_>) {
   let kv = FrameKv {
     ip: rec.ip,
     req: ReqRef(rec.req_id, rec.call_id),
     byte_cnt: rec.byte_cnt as u64,
   };
-  let func = FuncRef {
-    name: rec.meta.name,
-    func_id: rec.func_id,
-    known: rec.meta.file.is_some() || rec.meta.name != "rpc",
-  };
+  let func = FuncRef(rec.meta.name, rec.func_id);
   let delta = DurFmt(rec.delta);
   let elapsed = DurFmt(rec.elapsed);
   let closed_tag = if rec.closed { " closed" } else { "" };

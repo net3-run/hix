@@ -11,10 +11,6 @@ use hix_captcha::CaptchaToken;
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _func_id: u32) -> bool {
-    false
-  }
-
   async fn call(&self, ctx: Rc<Ctx>, _func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
     let _ = tx.reply(verify(&ctx).await).await;
   }

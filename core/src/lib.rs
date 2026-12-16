@@ -9,10 +9,9 @@
 //! [uvarint call_id][u8 state][uvarint payload_len][payload_bytes]
 //! ```
 //!
-//! Calls that may append response headers (cookies, for example) mark
-//! themselves through [`RpcHandler::writes_head`]. While any of them is still
-//! running, the HTTP head is deferred and frames are buffered; the last one
-//! releases the head with every accumulated field at once.
+//! Mark calls that set headers or status with [`FuncMeta::writes_head`].
+//! Set all fields before the first frame. The HTTP head waits for each
+//! writer to finish or release its hold when the frame queue fills.
 //!
 //! Middleware mounts with [`hio_srv::Router::layer`] and attaches request
 //! attributes that [`Ctx::attr`] exposes. `hio_srv_mw::Ip` is the built-in
@@ -25,10 +24,6 @@
 //! struct Api;
 //!
 //! impl RpcHandler for Api {
-//!   fn writes_head(&self, func_id: u32) -> bool {
-//!     func_id == 1
-//!   }
-//!
 //!   async fn call(
 //!     &self,
 //!     _ctx: std::rc::Rc<hix::Ctx>,
@@ -66,10 +61,9 @@ pub use self::{
   error::{ApiErr, FrameErr, Result, StatusErr},
   frame::{Frame, FrameReader, FrameRef, decode_frame_li},
   log_fmt::{
-    ArgBuf, CALL_TARGET, DEFAULT_LOG_ARG_MAX, FieldScope, FuncMeta, LogArg, LogByte, LogStr,
-    REDACTED, is_sensitive_name,
+    ArgBuf, CALL_TARGET, DEFAULT_LOG_ARG_MAX, FieldScope, LogArg, LogByte, LogStr, REDACTED,
   },
-  service::{RpcHandler, RpcService},
+  service::{FuncMeta, RpcHandler, RpcService},
   state::State,
   tx::{FrameTx, ItemFmtFn, StreamTx},
 };

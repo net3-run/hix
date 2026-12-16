@@ -383,9 +383,16 @@ fn func_rs(func_li: &[FuncEntry]) -> String {
   out
 }
 
-/// Per-function formatter helper names emitted for one route.
-struct FnFmtSpec {
-  arg_fn: Option<String>,
+/// A decoded argument always has a matching log formatter.
+struct ArgSpec {
+  decode_ty: String,
+  arg_fn: String,
+}
+
+/// Wire id and helpers shared by the dispatcher and metadata generator.
+struct FnSpec {
+  id: u32,
+  arg: Option<ArgSpec>,
   item_fn: Option<String>,
   err_fn: Option<String>,
 }
@@ -408,8 +415,6 @@ fn route_rs(
     "a0",
     "result",
     "LOG_TARGET",
-    "__buf",
-    "__ok",
     "__val",
     "__s",
     "__f",
@@ -442,23 +447,12 @@ fn route_rs(
   let mut body = format!(
     "/// Log target of `{route_name}` calls.\nconst LOG_TARGET: &str = \"hix::{route_name}\";\n\n"
   );
-  let mut borrow_map = HashMap::new();
-  for (idx, f) in route.fn_li.iter().enumerate() {
-    if f.arg_mode == ArgMode::Struct {
-      let (text, borrow) = arg_struct(db, f, &mut import)?;
-      borrow_map.insert(idx, borrow);
-      body.push_str(&text);
-      body.push('\n');
-    }
-  }
-
-  let mut fmt_spec_li = Vec::with_capacity(route.fn_li.len());
-  let helper_text = {
+  let mut spec_li = Vec::with_capacity(route.fn_li.len());
+  {
     let mut fmt_gen = FmtGen::new(db, &mut import);
-    for (idx, f) in route.fn_li.iter().enumerate() {
+    for f in &route.fn_li {
       let id = func_id(id_map, route, &f.variant)?;
-      let borrow = borrow_map.get(&idx).copied().unwrap_or(false);
-      let arg_fn = fmt_gen.gen_fn_arg(id, f, borrow)?;
+      let arg = fmt_gen.gen_fn_arg(id, f, &mut body)?;
       let item_fn = match f.arg_li.iter().find_map(|arg| match arg {
         ArgIr::Fw {
           kind: FwKind::StreamTx,
@@ -473,62 +467,43 @@ fn route_rs(
         Some(err_ty) => Some(fmt_gen.gen_type_fn(&format!("err_{id}"), f.mod_idx, err_ty)?),
         None => None,
       };
-      fmt_spec_li.push(FnFmtSpec {
-        arg_fn,
+      spec_li.push(FnSpec {
+        id,
+        arg,
         item_fn,
         err_fn,
       });
     }
-    let mut helper_text = String::new();
-    fmt_gen.write_helper_li(&mut helper_text);
-    helper_text
-  };
-  body.push_str(&helper_text);
+    fmt_gen.write_helper_li(&mut body);
+  }
 
   body.push_str("/// Route dispatcher.\npub struct Service;\n\n");
   body.push_str(&format!("impl {handler} for Service {{\n"));
-  body.push_str("  fn writes_head(&self, func_id: u32) -> bool {\n");
-  let head_li = route
-    .fn_li
-    .iter()
-    .filter(|f| f.writes_head)
-    .map(|f| func_id(id_map, route, &f.variant))
-    .collect::<GenResult<Vec<_>>>()?;
-  if head_li.is_empty() {
-    body.push_str("    let _ = func_id;\n    false\n");
-  } else {
-    let pat = head_li
-      .iter()
-      .map(u32::to_string)
-      .collect::<Vec<_>>()
-      .join(" | ");
-    body.push_str(&format!("    matches!(func_id, {pat})\n"));
-  }
-  body.push_str("  }\n\n");
-
   body.push_str(&format!(
-    "  fn func_meta(&self, func_id: u32) -> Option<{func_meta}> {{\n    match func_id {{\n"
+    "  fn func_meta(&self, func_id: u32) -> &'static {func_meta} {{\n    match func_id {{\n"
   ));
-  for f in &route.fn_li {
-    let id = func_id(id_map, route, &f.variant)?;
+  for (f, spec) in route.fn_li.iter().zip(&spec_li) {
+    let id = spec.id;
     let qual = format!("{route_name}::{}", unraw(&f.name));
     let rel = rel_file(&db.scan.pkg_dir, &f.file);
     let is_stream = f.item.is_some();
     body.push_str(&format!(
-      "      {id} => Some({func_meta} {{\n        name: {qual:?},\n        target: LOG_TARGET,\n        file: Some({rel:?}),\n        line: Some({}),\n        is_stream: {is_stream},\n      }}),\n",
-      f.line
+      "      {id} => &{func_meta} {{\n        name: Some({qual:?}),\n        target: LOG_TARGET,\n        file: Some({rel:?}),\n        line: Some({}),\n        is_stream: {is_stream},\n        writes_head: {},\n      }},\n",
+      f.line, f.writes_head
     ));
   }
-  body.push_str("      _ => None,\n    }\n  }\n\n");
+  body.push_str(&format!(
+    "      _ => &{func_meta}::DEFAULT,\n    }}\n  }}\n\n"
+  ));
 
   body.push_str(&format!(
     "  async fn call(\n    &self,\n    _ctx: {rc}<{ctx}>,\n    func_id: u32,\n    _call_id: u32,\n    _arg: Vec<u8>,\n    tx: {frame},\n  ) {{\n"
   ));
   body.push_str("    match func_id {\n");
-  for (idx, f) in route.fn_li.iter().enumerate() {
-    let id = func_id(id_map, route, &f.variant)?;
+  for (f, spec) in route.fn_li.iter().zip(&spec_li) {
+    let id = spec.id;
     body.push_str(&format!("      {id} => {{\n"));
-    body.push_str(&fn_body(db, f, &fmt_spec_li[idx], &mut import)?);
+    body.push_str(&fn_body(db, f, spec, &mut import)?);
     body.push_str("      }\n");
   }
   body.push_str(&format!(
@@ -580,18 +555,22 @@ pub(crate) fn func_id(
 }
 
 /// Renders one generated argument wrapper and reports whether it borrows `'a`.
-fn arg_struct(db: &mut SchemaDb, f: &FnApi, import: &mut ImportSet) -> GenResult<(String, bool)> {
-  let mut field_text_li = Vec::new();
-  let mut borrow = false;
-  for arg in &f.arg_li {
-    let ArgIr::Biz { ty, .. } = arg else {
-      continue;
-    };
-    if needs_life(ty) {
-      borrow = true;
-    }
-  }
-  let life = if borrow { Some("'a") } else { None };
+fn arg_struct(
+  db: &mut SchemaDb,
+  f: &FnApi,
+  import: &mut ImportSet,
+  out: &mut String,
+) -> GenResult<bool> {
+  let borrow = f
+    .arg_li
+    .iter()
+    .any(|arg| matches!(arg, ArgIr::Biz { ty, .. } if needs_life(ty)));
+  let life = borrow.then_some("'a");
+  let generic = if borrow { "<'a>" } else { "" };
+  out.push_str(&format!(
+    "/// Generated argument wrapper.\n#[derive(icode::Decode)]\nstruct __{}Args{generic} {{\n",
+    f.variant
+  ));
   for arg in &f.arg_li {
     let ArgIr::Biz {
       name, ty, optional, ..
@@ -609,57 +588,26 @@ fn arg_struct(db: &mut SchemaDb, f: &FnApi, import: &mut ImportSet) -> GenResult
     } else {
       ""
     };
-    field_text_li.push(format!("{attr}  {name}: {ty},"));
+    out.push_str(&format!("{attr}  {name}: {ty},\n"));
   }
-  let generic = if borrow { "<'a>" } else { "" };
-  Ok((
-    format!(
-      "/// Generated argument wrapper.\n#[derive(icode::Decode)]\nstruct __{}Args{generic} {{\n{}\n}}\n",
-      f.variant,
-      field_text_li.join("\n")
-    ),
-    borrow,
-  ))
+  out.push_str("}\n\n");
+  Ok(borrow)
 }
 
 /// Renders one match arm body.
 fn fn_body(
   db: &mut SchemaDb,
   f: &FnApi,
-  fmt: &FnFmtSpec,
+  spec: &FnSpec,
   import: &mut ImportSet,
 ) -> GenResult<String> {
   let state = import.add("hix::State");
   let mut out = String::new();
-  let decode_ty = match f.arg_mode {
-    ArgMode::Empty => None,
-    ArgMode::Direct => {
-      let ty = f
-        .arg_li
-        .iter()
-        .find_map(|arg| match arg {
-          ArgIr::Biz { ty, .. } => Some(ty),
-          ArgIr::Fw { .. } => None,
-        })
-        .ok_or_else(|| GenErr::new("internal: direct argument is missing"))?;
-      Some(db.rust_type(f.mod_idx, ty, None, import)?)
-    }
-    ArgMode::Struct => Some(format!("__{}Args", f.variant)),
-  };
-
-  if let Some(ref decode_ty) = decode_ty {
+  if let Some(ArgSpec { decode_ty, arg_fn }) = &spec.arg {
     out.push_str(&format!(
-      "        let a0 = match icode::decode::<{decode_ty}>(&_arg) {{\n          Ok(v) => v,\n          Err(e) => {{\n            if tx.wants_err_log(LOG_TARGET) {{\n              tx.set_err_log(e.to_string());\n            }}\n            let _ = tx.send_status({state}::ArgsInvalid).await;\n            return;\n          }}\n        }};\n"
+      "        let a0 = match icode::decode::<{decode_ty}>(&_arg) {{\n          Ok(v) => v,\n          Err(e) => {{\n            tx.log_err({state}::ArgsInvalid, |b| b.display_val(&e));\n            let _ = tx.send_status({state}::ArgsInvalid).await;\n            return;\n          }}\n        }};\n"
     ));
-    if let Some(ref arg_fn) = fmt.arg_fn {
-      out.push_str(&format!(
-        "        if tx.wants_arg_eager(LOG_TARGET) {{\n          let mut __buf = tx.arg_buf();\n          {arg_fn}(&mut __buf, &a0);\n          tx.set_arg_log(__buf.finish());\n        }}\n"
-      ));
-    }
-  } else {
-    out.push_str(
-      "        if tx.wants_arg_eager(LOG_TARGET) {\n          tx.set_arg_log(String::new());\n        }\n",
-    );
+    out.push_str(&format!("        tx.log_arg(|b| {arg_fn}(b, &a0));\n"));
   }
 
   let mut call_arg_li = Vec::new();
@@ -685,17 +633,13 @@ fn fn_body(
             call_arg_li.push(var);
           }
           FwKind::StreamTx => {
-            let ty = match item_ty {
-              Some(ty) => db.rust_type(f.mod_idx, ty, None, import)?,
-              None => "()".to_owned(),
+            let (Some(ty), Some(item_fn)) = (item_ty, &spec.item_fn) else {
+              return Err(GenErr::new("missing stream item type or formatter"));
             };
-            if let Some(ref item_fn) = fmt.item_fn {
-              out.push_str(&format!(
-                "        let {var} = tx.stream_tx_fmt::<{ty}>({item_fn});\n"
-              ));
-            } else {
-              out.push_str(&format!("        let {var} = tx.stream_tx::<{ty}>();\n"));
-            }
+            let ty = db.rust_type(f.mod_idx, ty, None, import)?;
+            out.push_str(&format!(
+              "        let {var} = tx.stream_tx_fmt::<{ty}>({item_fn});\n"
+            ));
             call_arg_li.push(var);
           }
           FwKind::Ext | FwKind::Uid | FwKind::UidOr0 => {
@@ -714,17 +658,11 @@ fn fn_body(
               call_arg_li.push(var.clone());
               format!("{uid}::{method}(&_ctx)")
             };
-            let late_block = if decode_ty.is_some()
-              && let Some(ref arg_fn) = fmt.arg_fn
-            {
-              format!(
-                "            if tx.wants_arg_late(LOG_TARGET, true) {{\n              let mut __buf = tx.arg_buf();\n              {arg_fn}(&mut __buf, &a0);\n              tx.set_arg_log(__buf.finish());\n            }}\n"
-              )
-            } else {
-              "            if tx.wants_arg_late(LOG_TARGET, true) {\n              tx.set_arg_log(String::new());\n            }\n".to_owned()
-            };
+            let late_block = spec.arg.as_ref().map_or_else(String::new, |arg| {
+              format!("            tx.log_arg_late(|b| {}(b, &a0));\n", arg.arg_fn)
+            });
             out.push_str(&format!(
-              "        let {var} = match {extract}.await {{\n          Ok(v) => v,\n          Err(e) => {{\n{late_block}            let _ = tx.send_state(e.0, e.1).await;\n            return;\n          }}\n        }};\n"
+              "        let {var} = match {extract}.await {{\n          Ok(v) => v,\n          Err(e) => {{\n            let _ = tx.send_state(e.0, e.1).await;\n{late_block}            return;\n          }}\n        }};\n"
             ));
           }
           FwKind::State => {}
@@ -735,13 +673,13 @@ fn fn_body(
   let fn_path = fn_rust_path(db, f);
   let fn_alias = import.add(&fn_path);
   out.push_str(&format!(
-    "        let result = {fn_alias}({}).await;\n        let __ok = result.is_ok();\n",
+    "        let result = {fn_alias}({}).await;\n",
     call_arg_li.join(", ")
   ));
-  if let Some(ref err_fn) = fmt.err_fn {
+  if let Some(ref err_fn) = spec.err_fn {
     let api_err = import.add("hix::ApiErr");
     out.push_str(&format!(
-      "        if let Err({api_err}::Biz(ref __e)) = result\n          && tx.wants_err_log(LOG_TARGET)\n        {{\n          let mut __buf = tx.err_buf();\n          {err_fn}(&mut __buf, __e);\n          tx.set_err_log(__buf.finish());\n        }}\n"
+      "        if let Err({api_err}::Biz(ref __e)) = result {{\n          tx.log_err({state}::Err, |b| {err_fn}(b, __e));\n        }}\n"
     ));
   }
   if f.item.is_some() {
@@ -749,16 +687,10 @@ fn fn_body(
   } else {
     out.push_str("        let _ = tx.reply(result).await;\n");
   }
-  if let Some(ref decode_ty) = decode_ty
-    && let Some(ref arg_fn) = fmt.arg_fn
-  {
+  if let Some(ArgSpec { decode_ty, arg_fn }) = &spec.arg {
     out.push_str(&format!(
-      "        if tx.wants_arg_late(LOG_TARGET, !__ok)\n          && let Ok(a0) = icode::decode::<{decode_ty}>(&_arg)\n        {{\n          let mut __buf = tx.arg_buf();\n          {arg_fn}(&mut __buf, &a0);\n          tx.set_arg_log(__buf.finish());\n        }}\n"
+      "        tx.log_arg_late(|b| {{\n          if let Ok(a0) = icode::decode::<{decode_ty}>(&_arg) {{\n            {arg_fn}(b, &a0);\n          }}\n        }});\n"
     ));
-  } else {
-    out.push_str(
-      "        if tx.wants_arg_late(LOG_TARGET, !__ok) {\n          tx.set_arg_log(String::new());\n        }\n",
-    );
   }
   Ok(out)
 }

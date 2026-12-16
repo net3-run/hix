@@ -17,8 +17,8 @@ use hio_tcp::TcpStream;
 use hio_test_http::{ClientConn, Resp, connect, listen, request};
 use hio_trait::{DriverCfg, SignalKind};
 use hix::{
-  CallExtra, CallLi, Ctx, DEFAULT_BATCH_LIMIT, Ext, ExtraKind, Extract, FrameTx, Result, RpcCfg,
-  RpcHandler, RpcService, SetCookie, SetHeader, State, decode_frame_li,
+  CallExtra, CallLi, Ctx, DEFAULT_BATCH_LIMIT, Ext, ExtraKind, Extract, FrameTx, FuncMeta, Result,
+  RpcCfg, RpcHandler, RpcService, SetCookie, SetHeader, State, decode_frame_li,
 };
 use hix_test::{assert_in_order, assert_unary, rpc_req, sole_frame};
 
@@ -93,6 +93,8 @@ impl Extract for AuthUser {
 /// Test dispatcher of every function id used below.
 #[derive(Default)]
 struct Api {
+  /// Number of metadata lookups during batch dispatch.
+  lookup_cnt: Rc<Cell<usize>>,
   /// Calls running right now.
   active: Rc<Cell<usize>>,
   /// Highest number of calls that ran at the same time.
@@ -147,8 +149,19 @@ async fn profile_flow(ctx: &Ctx, locked: bool) -> Result<String, BizErr> {
 }
 
 impl RpcHandler for Api {
-  fn writes_head(&self, func_id: u32) -> bool {
-    matches!(func_id, 12 | 18 | 19 | 24)
+  fn func_meta(&self, func_id: u32) -> &'static FuncMeta {
+    self.lookup_cnt.update(|n| n + 1);
+    match func_id {
+      12 | 18 | 19 | 24 => &FuncMeta {
+        writes_head: true,
+        ..FuncMeta::DEFAULT
+      },
+      13 | 14 | 17 => &FuncMeta {
+        is_stream: true,
+        ..FuncMeta::DEFAULT
+      },
+      _ => &FuncMeta::DEFAULT,
+    }
   }
 
   async fn call(&self, ctx: Rc<Ctx>, func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
@@ -307,10 +320,15 @@ fn large_unordered_batch_keeps_ids_and_late_header() {
     arg_li: vec![Vec::new(); CNT],
     ..CallLi::default()
   };
-  // The last writer is outside the stack-sized scratch space.
+  // The only writer is beyond the default batch limit.
   batch.func_li[CNT - 1] = 19;
   batch.id_li[0] = u32::MAX;
-  let svc = RpcService::new(Api::default()).with_batch_limit(CNT);
+  let api = Api::default();
+  let lookup_cnt = Rc::clone(&api.lookup_cnt);
+  let svc = RpcService::new(api).with_cfg(RpcCfg {
+    batch_limit: CNT,
+    ..RpcCfg::default()
+  });
   with_rpc(svc, async |mut client| {
     let body = icode::encode(&batch);
     client.send(&request("PUT", "/rpc", "x", USER, &body)).await;
@@ -320,6 +338,7 @@ fn large_unordered_batch_keeps_ids_and_late_header() {
     expected.extend((2..CNT as u32).map(|id| (id, "fast")));
     expected.push((u32::MAX, "fast"));
     assert_unary(&resp.body, &expected);
+    assert_eq!(lookup_cnt.get(), CNT);
   });
 
   let cfg = RpcCfg {
@@ -443,7 +462,10 @@ fn extractor_runs_once_per_batch() {
 #[test]
 fn business_and_protocol_err_roundtrip() {
   with_rpc(
-    RpcService::new(Api::default()).with_batch_limit(2),
+    RpcService::new(Api::default()).with_cfg(RpcCfg {
+      batch_limit: 2,
+      ..RpcCfg::default()
+    }),
     async |mut client| {
       // Business error travels as an `Err` frame with the typed payload.
       let resp = batch(&mut client, &[10]).await;

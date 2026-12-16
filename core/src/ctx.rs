@@ -176,7 +176,7 @@ impl Ctx {
   /// Appends one response field.
   ///
   /// The field reaches the wire only when the call is marked by
-  /// [`crate::RpcHandler::writes_head`] and runs before its terminal frame.
+  /// [`crate::FuncMeta::writes_head`] and sets the field before its first frame.
   /// A batch without a write-head call sends its head before any call starts.
   fn add_header(&self, name: impl Into<Cow<'static, str>>, val: impl Into<Cow<'static, str>>) {
     self.header_li.borrow_mut().push((name.into(), val.into()));

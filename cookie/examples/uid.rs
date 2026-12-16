@@ -29,10 +29,6 @@ pub async fn preview(Uid(uid_or_0): Uid) -> Result<u64> {
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _: u32) -> bool {
-    false
-  }
-
   async fn call(&self, ctx: Rc<Ctx>, func: u32, _: u32, _: Vec<u8>, tx: FrameTx) {
     let result = async {
       match func {
@@ -54,7 +50,7 @@ fn main() {
   };
   let req = rpc_req(
     "example.com",
-    &[("Cookie", "i=BwcHBwcHBwcHBwcHBwcHBw")],
+    &[("Cookie", "i=BwcHBwcHBwcHBwcHBwcHBwAAAA")],
     &[1],
   );
   let resp = run_once(app(), &req);

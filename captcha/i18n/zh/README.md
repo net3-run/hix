@@ -24,4 +24,4 @@ pub async fn clear(_captcha: Ext<Captcha>) -> Result<()> {
 - 重复类型、类型为零、空验证码答案或多个调用共用答案时，服务端返回 `State::ArgsInvalid`。
 - 需要自行校验时使用 `Ext<CaptchaToken>`。用 `as_ref()` 获取可选字节，或用 `require()?` 在缺失时返回 `State::Captcha`。取到字节并不表示校验通过。
 
-完整接入见 [demo](../../demo/README.md)，自定义提取器示例见 [captcha.rs](../../examples/captcha.rs)。
+完整接入见 [demo](https://atomgit.com/net3/hix/blob/main/demo/README.md)，自定义提取器示例见 [captcha.rs](https://atomgit.com/net3/hix/blob/main/captcha/examples/captcha.rs)。

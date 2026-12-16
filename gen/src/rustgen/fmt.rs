@@ -3,6 +3,7 @@
 use ihash::{HashMap, HashMapExt};
 use syn::{GenericArgument, PathArguments, Type};
 
+use super::{ArgSpec, arg_struct};
 use crate::{
   err::{GenErr, GenResult},
   model::{DefBody, FieldDef, TyTarget, VariantDef},
@@ -47,62 +48,56 @@ impl<'a> FmtGen<'a> {
     }
   }
 
-  /// Generates the argument formatter helper for `f` when it accepts business args.
+  /// Emits the wrapper and formatter for functions with business arguments.
   pub(super) fn gen_fn_arg(
     &mut self,
     fn_id: u32,
     f: &FnApi,
-    borrow: bool,
-  ) -> GenResult<Option<String>> {
-    let biz_li = f
-      .arg_li
-      .iter()
-      .filter_map(|arg| match arg {
-        ArgIr::Biz { name, ty, .. } => Some((name.clone(), ty.clone())),
-        ArgIr::Fw { .. } => None,
-      })
-      .collect::<Vec<_>>();
-    if biz_li.is_empty() {
-      return Ok(None);
-    }
+    out: &mut String,
+  ) -> GenResult<Option<ArgSpec>> {
+    let (decode_ty, generic) = match f.arg_mode {
+      ArgMode::Empty => return Ok(None),
+      ArgMode::Direct => {
+        let ty = f
+          .arg_li
+          .iter()
+          .find_map(|arg| match arg {
+            ArgIr::Biz { ty, .. } => Some(ty),
+            ArgIr::Fw { .. } => None,
+          })
+          .ok_or_else(|| GenErr::new("internal: direct argument is missing"))?;
+        (self.db.rust_type(f.mod_idx, ty, None, self.import)?, "")
+      }
+      ArgMode::Struct => {
+        let borrow = arg_struct(self.db, f, self.import, out)?;
+        (
+          format!("__{}Args", f.variant),
+          if borrow { "<'_>" } else { "" },
+        )
+      }
+    };
     let arg_buf = self.import.add("hix::ArgBuf");
     let fn_name = format!("__fmt_arg_{fn_id}");
-    let param_ty = match f.arg_mode {
-      ArgMode::Direct => self
-        .db
-        .rust_type(f.mod_idx, &biz_li[0].1, None, self.import)?,
-      ArgMode::Struct => {
-        let generic = if borrow { "<'_>" } else { "" };
-        format!("__{}Args{generic}", f.variant)
-      }
-      ArgMode::Empty => return Ok(None),
-    };
     let mut inner_body = String::from("  let mut __s = buf.scope();\n");
     let subst = HashMap::new();
-    match f.arg_mode {
-      ArgMode::Direct => {
-        let (name, ty) = &biz_li[0];
-        let bare = unraw(name);
-        if is_sensitive_name(bare) {
-          inner_body.push_str(&format!("  __s.redacted({bare:?});\n"));
-        } else {
-          let expr = self.fmt_type(f.mod_idx, ty, "__val", &subst, "__b")?;
-          inner_body.push_str(&format!("  __s.field({bare:?}, |__b| {expr});\n"));
-        }
+    for arg in &f.arg_li {
+      let ArgIr::Biz { name, ty, .. } = arg else {
+        continue;
+      };
+      let bare = unraw(name);
+      if is_sensitive_name(bare) {
+        inner_body.push_str(&format!("  __s.redacted({bare:?});\n"));
+        continue;
       }
-      ArgMode::Struct => {
-        for (name, ty) in &biz_li {
-          let bare = unraw(name);
-          if is_sensitive_name(bare) {
-            inner_body.push_str(&format!("  __s.redacted({bare:?});\n"));
-          } else {
-            let field_ref = format!("&__val.{name}");
-            let expr = self.fmt_type(f.mod_idx, ty, &field_ref, &subst, "__b")?;
-            inner_body.push_str(&format!("  __s.field({bare:?}, |__b| {expr});\n"));
-          }
-        }
-      }
-      ArgMode::Empty => {}
+      let field;
+      let value = if f.arg_mode == ArgMode::Direct {
+        "__val"
+      } else {
+        field = format!("&__val.{name}");
+        &field
+      };
+      let expr = self.fmt_type(f.mod_idx, ty, value, &subst, "__b")?;
+      inner_body.push_str(&format!("  __s.field({bare:?}, |__b| {expr});\n"));
     }
     let val_param = if contains_ident(&inner_body, "__val") {
       "__val"
@@ -110,9 +105,12 @@ impl<'a> FmtGen<'a> {
       "_"
     };
     self.helper_li.push(format!(
-      "fn {fn_name}(buf: &mut {arg_buf}, {val_param}: &{param_ty}) {{\n{inner_body}}}\n"
+      "fn {fn_name}(buf: &mut {arg_buf}, {val_param}: &{decode_ty}{generic}) {{\n{inner_body}}}\n"
     ));
-    Ok(Some(fn_name))
+    Ok(Some(ArgSpec {
+      decode_ty,
+      arg_fn: fn_name,
+    }))
   }
 
   /// Generates a typed formatter helper `fn(&mut ArgBuf, &T)` for stream items or errors.
@@ -417,31 +415,14 @@ impl<'a> FmtGen<'a> {
   ) -> GenResult<String> {
     let def_mod_idx = self.db.scan.def_li[def_idx].mod_idx;
     let def_name = self.db.scan.def_li[def_idx].name.clone();
-    let has_generics = !self.db.scan.def_li[def_idx].generic_li.is_empty();
-    let has_debug = self.db.scan.def_li[def_idx]
-      .derive_li
-      .iter()
-      .any(|d| d == "Debug");
     let vis_li = field_li
       .iter()
       .enumerate()
       .filter(|(_, f)| !f.skip)
       .collect::<Vec<_>>();
-    if vis_li.is_empty() {
+    // Debug can reveal skipped fields and secrets inside private values.
+    if vis_li.is_empty() || vis_li.iter().any(|(_, f)| !f.is_pub) {
       return Ok(format!("  buf.raw({def_name:?});\n"));
-    }
-    let all_pub = vis_li.iter().all(|(_, f)| f.is_pub);
-    if !all_pub {
-      let has_sensitive = field_li.iter().any(|f| {
-        f.name
-          .as_deref()
-          .is_some_and(|name| is_sensitive_name(unraw(name)))
-      });
-      return if !has_sensitive && !has_generics && has_debug {
-        Ok("  buf.debug_val(__val);\n".to_owned())
-      } else {
-        Ok(format!("  buf.raw({def_name:?});\n"))
-      };
     }
     let mut stmt_li = Vec::with_capacity(vis_li.len());
     let is_named = vis_li[0].1.name.is_some();
@@ -677,13 +658,8 @@ fn is_u8_ty(ty: &Type) -> bool {
 
 /// Whether a parameter or field name is sensitive and should be redacted in logs.
 ///
-/// Mirrors `hix::is_sensitive_name` so `higen` stays free of
-/// runtime dependencies.
-fn is_sensitive_name(name: &str) -> bool {
-  let bare = name
-    .strip_prefix("r#")
-    .or_else(|| name.strip_prefix("R#"))
-    .unwrap_or(name);
+/// Names that the generated formatter must redact.
+fn is_sensitive_name(bare: &str) -> bool {
   const FULL_LI: &[&str] = &[
     "api_key",
     "secret_key",

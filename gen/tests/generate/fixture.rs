@@ -126,6 +126,7 @@ pub async fn wire(ok: core::result::Result<u32, MyErr>) -> hix::Result<u32> {
 }
 
 pub async fn wire_stream(
+  _head: hix::SetHeader,
   _tx: hix::StreamTx<core::result::Result<u32, MyErr>>,
 ) -> hix::Result<()> {
   Ok(())
@@ -159,6 +160,7 @@ pub async fn wire_stream(
   let func_rs = read(root, "src/gen/func.rs");
   let set_id = func_id(&func_rs, "RouteSet");
   let stream_id = func_id(&func_rs, "RouteStream");
+  let wire_stream_id = func_id(&func_rs, "RouteWireStream");
 
   write(
     root,
@@ -172,7 +174,7 @@ pub mod r#gen;
 
 #[cfg(test)]
 mod fixture_test {{
-  use hix::{{RpcHandler, RpcService}};
+  use hix::{{FuncMeta, RpcHandler, RpcService}};
 
   #[test]
   fn dispatch_surface() {{
@@ -180,12 +182,17 @@ mod fixture_test {{
     let _service = RpcService::new(crate::r#gen::route::Service);
     let _mounted = crate::r#gen::mount(hio_srv::Router::new());
     let _mounted_cfg = crate::r#gen::mount_with(hio_srv::Router::new(), hix::RpcCfg::default());
-    assert!(!handler.writes_head(9999));
-    assert!(handler.writes_head({set_id}));
-    let meta = handler.func_meta({stream_id}).expect("func_meta");
-    assert_eq!(meta.name, "route::stream");
+    assert_eq!(handler.func_meta(9999), &FuncMeta::DEFAULT);
+    let set = handler.func_meta({set_id});
+    assert!(set.writes_head);
+    assert!(!set.is_stream);
+    let meta = handler.func_meta({stream_id});
+    assert!(!meta.writes_head);
+    assert_eq!(meta.name, Some("route::stream"));
     assert_eq!(meta.target, "hix::route");
     assert!(meta.is_stream);
+    let wire = handler.func_meta({wire_stream_id});
+    assert!(wire.is_stream && wire.writes_head);
   }}
 }}
 "#
@@ -218,7 +225,9 @@ pub struct Outer<T> {
     "src/model.rs",
     r#"#[derive(Debug, icode::Encode, icode::Decode)]
 pub struct SecretBox {
-  hidden: u32,
+  profile: PrivTokenBox,
+  #[icode(skip)]
+  cached: String,
 }
 
 #[derive(Debug, icode::Encode, icode::Decode)]
@@ -296,7 +305,7 @@ pub async fn events(tx: hix::StreamTx<AuthKind>) -> hix::Result<()> {
   let cfg = Config::new(root.join("src/api"), root.join("src/gen"), root.join("js"));
   generate(&cfg).expect("generate");
   let auth_rs = read(root, "src/gen/auth.rs");
-  assert!(auth_rs.contains("buf.debug_val(__val)"), "{auth_rs}");
+  assert!(auth_rs.contains("buf.raw(\"SecretBox\")"), "{auth_rs}");
   assert!(auth_rs.contains("buf.raw(\"PrivTokenBox\")"), "{auth_rs}");
   assert!(auth_rs.contains("buf.raw(\"OpaqueBox\")"), "{auth_rs}");
   assert!(auth_rs.contains("buf.struct_val(\"Outer\""), "{auth_rs}");
@@ -347,10 +356,10 @@ mod fmt_test {{
   #[test]
   fn metadata_and_service_compile() {{
     let svc = crate::r#gen::auth::Service;
-    let meta = svc.func_meta({login_id}).expect("func login");
+    let meta = svc.func_meta({login_id});
     assert_eq!(meta.target, "hix::auth");
-    assert!(meta.file.as_deref() == Some("src/api/auth.rs"));
-    let stream_meta = svc.func_meta({events_id}).expect("func events");
+    assert_eq!(meta.file, Some("src/api/auth.rs"));
+    let stream_meta = svc.func_meta({events_id});
     assert!(stream_meta.is_stream);
   }}
 }}

@@ -1,6 +1,6 @@
 [![license](https://img.shields.io/badge/license-MulanPSL--2.0-blue.svg)](https://license.coscl.org.cn/MulanPSL2)
 
-[![English](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/en.svg)](https://atomgit.com/net3/hio_api/blob/main/gen/README.md) [![Simplified Chinese](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh.svg)](https://atomgit.com/net3/hio_api/blob/main/gen/i18n/zh/README.md)
+[![English](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/en.svg)](https://atomgit.com/net3/hix/blob/main/gen/README.md) [![Simplified Chinese](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh.svg)](https://atomgit.com/net3/hix/blob/main/gen/i18n/zh/README.md)
 
 # higen
 
@@ -13,7 +13,7 @@
 用 WebC CLI 将纯 JS 组件 `hix` 加入前端项目。`@i18n.site/icode` 只负责编解码。
 
 ```sh
-cargo install --path gen
+cargo install higen --locked
 bun i @i18n.site/icode
 webc add hix -o web/ui
 ```
@@ -51,7 +51,7 @@ higen . -j web/ui --bigint-type Exact64
 - `Ext<T>` 用于其他提取器，以 `Ext(Rc<T>)` 形式传入。验证码提取器使用别名也会生成对应的验证码调用。
 - `StreamTx<T>`——将该接口标记为服务端流式调用；条目类型为 `T`。
 
-其余所有参数均为业务输入参数。函数返回 `hio_api_core::Result<T>` 或 `hio_api_core::Result<T, E>`；流式函数返回 `hio_api_core::Result<()>` 或 `hio_api_core::Result<(), E>`。线级 `Result<T, E>` 的输入参数或流元素必须显式指定两个类型参数，并渲染为 `core::result::Result`。
+其余所有参数均为业务输入参数。函数返回 `hix::Result<T>` 或 `hix::Result<T, E>`；流式函数返回 `hix::Result<()>` 或 `hix::Result<(), E>`。线级 `Result<T, E>` 的输入参数或流元素必须显式指定两个类型参数，并渲染为 `core::result::Result`。
 
 生成的工件路径必须为 ASCII 格式。ASCII 大小写折叠后，路径会与内置文件及彼此之间进行重复检查；非 ASCII 路径或冲突项将在写入任何文件前终止生成。
 
@@ -69,7 +69,11 @@ higen . -j web/ui --bigint-type Exact64
 - `&str` 的借用关系得以保留，因此包装结构体带有生命周期参数；`&[u8]` 存储为 `Vec<u8>`，在调用时重新借用。
 - 末尾连续的 `Option<T>` 字段会自动获得 `#[icode(default)]` 属性，以便旧版客户端可以省略这些字段。
 
-每条路由还会生成一个实现 `RpcHandler` 的 `Service`，以及一个供 `Router::put` 使用的 `service()` 构造函数。
+每条路由生成实现 `RpcHandler` 的 `Service`，用 `service()` 构造服务并挂到 `Router::put`。
+
+生成的 `func_meta` 根据函数编号返回静态元数据，包含函数名、日志目标和源码位置。签名中的 `SetCookie` 或 `SetHeader` 使 `writes_head` 为真，`StreamTx<T>` 使 `is_stream` 为真。两者可以同时生效。修改签名后重新生成分发器。
+
+生成的日志格式化函数会隐藏名称中含有 `password`、`token` 等敏感字段的值，跳过 `#[icode(skip)]` 字段。结构体中存在无法直接访问的序列化字段时，日志只显示类型名，避免通过 `Debug` 输出私有数据。
 
 ## 类型可达性
 
@@ -88,7 +92,7 @@ higen . -j web/ui --bigint-type Exact64
 - 函数编号、参数编码器、结果和错误解码器由生成器绑定。单路由使用的编解码器直接内联，跨路由复用的定义放入 `api.hix/`，路由名不能与该目录重名。
 - 字段索引和枚举编号导出为数字常量。类型声明保留命名元组、联合类型和 Rust 文档注释。
 
-将手写的接入逻辑放在同目录的 `_.js` 中。例如 `Captcha.hix/_.js` 从 `./api.js` 导入生成的函数，再注入 `Captcha` 组件。生成器只清理 `.hix/` 目录中带生成标记的过期产物，保留手写的 `_.js`、`_.d.ts` 和组件源文件。目标路径已有手写文件时，生成器会在写入前报错。
+将手写的接入逻辑放在同目录的 `_.js` 中。例如 `Todo.hix/_.js` 从 `./api.js` 导入生成的函数，再注入 `Todo` 组件。生成器只清理 `.hix/` 目录中带生成标记的过期产物，保留手写的 `_.js`、`_.d.ts` 和组件源文件。目标路径已有手写文件时，生成器会在写入前报错。
 
 ## 限制
 

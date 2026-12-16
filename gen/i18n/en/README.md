@@ -1,90 +1,103 @@
 [![license](https://img.shields.io/badge/license-MulanPSL--2.0-blue.svg)](https://license.coscl.org.cn/MulanPSL2)
 
-[![English](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/en.svg)](https://atomgit.com/net3/hio_api/blob/main/gen/README.md) [![Simplified Chinese](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh.svg)](https://atomgit.com/net3/hio_api/blob/main/gen/i18n/zh/README.md)
+[![English](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/en.svg)](https://atomgit.com/net3/hix/blob/main/gen/README.md) [![Simplified Chinese](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh.svg)](https://atomgit.com/net3/hix/blob/main/gen/i18n/zh/README.md)
 
-# hio_api_gen
+# higen
 
-A zero-macro scanning and code generation tool for the hio API stack.
+A zero-macro scanning and code generation tool for the hio API technology stack.
 
-It reads Rust source code from a conventional directory, resolves all wire-format types reachable from public async functions, and outputs a stable Rust dispatcher along with browser encode/decode modules that are byte-compatible with Rust icode.
+Reads Rust source code from a designated directory, parses all wire-format types reachable from public async functions, and outputs a stable Rust dispatcher plus a browser-side encode/decode module that is byte-compatible with Rust icode.
 
 ## Installation
 
+Use the WebC CLI to add the pure-JS component `hix` to your frontend project. `@i18n.site/icode` handles only encoding and decoding.
+
 ```sh
-cargo install --path gen
+cargo install higen --locked
+bun i @i18n.site/icode
+webc add hix -o web/ui
 ```
 
 ## Usage
 
 ```sh
-hio-api-gen src/api --rs src/gen --js web/src/api
+higen . -j web/ui --bigint-type Exact64
 ```
 
-Parameters:
+- The positional argument can be a service package directory or `src/api`. The generator locates the corresponding Cargo.toml and outputs the dispatcher and function IDs to `src/gen`.
+- `-j` or `--js` specifies the frontend component directory.
+- `--icode-pkg` specifies the package name or path of `encode.js` and `decode.js`; the default is `@i18n.site/icode`.
+- `--hix-js` specifies the RPC client entry point, defaulting to `./hix/_.js`. Paths starting with `./` or `../` are resolved relative to the `--js` output root, while bare module names are imported as-is.
+- `--bigint-type` specifies the type aliases that use full 64-bit integers; it may be given repeatedly or as a comma-separated list. In the example, `type Exact64 = u64` produces bigint. When ordinary IDs use number, the application should check the safe integer range on both ends.
 
-- `<api_dir>`: The directory containing `mod.rs` or `lib.rs`; each public sub-module under it maps to a route group.
-- `--rs`: Output directory for `func.rs`, `mod.rs`, and per-route dispatcher files.
-- `--js`: Output directory for encode/decode modules, constants, and `.d.ts` declarations.
-- `--runtime`: Import path for the frontend runtime, default `./_.js`.
-- `--icode-pkg`: Package name or source path for the frontend icode runtime, default `@i18n.site/icode`.
-- `--bigint-type`: Type aliases to map to `u64n` or `i64n` BigInt encode/decode; may be passed repeatedly or comma-separated.
+The example above generates route modules such as `web/ui/Todo.hix/api.js`, all importing request functions from `../hix/_.js`. Site initialization should reference the same `web/ui/hix/_.js`.
 
-## Scanning Conventions
+With a custom client, you can pass `--hix-js ./client.js` to point to `web/ui/client.js`, or pass `--hix-js @example/rpc`. The generator imports only the named functions used by that route and automatically creates aliases when it encounters interfaces or parameters with the same name.
 
-Routes are public sub-modules under `api_dir`; each public `async fn` within a module is an interface, and parameter order defines wire-format order. Nested public modules under a route remain in that route group.
+The custom entry point must also export the TypeScript type `ReqOptLi`. The generated `api.d.ts` references that type from the same entry point via `import type`, so the trailing `opt_li` parameter can use the cancellation signals, request headers, and `REQ_EXTRA_LI` binary extensions supported by the client. If a business type is also named `ReqOptLi`, the generator only sets an alias for the client type.
 
-Framework parameters are excluded from frontend signatures:
+The log formatter reads optional parameters by reference, using `Option::as_ref` to obtain the inner value and avoiding duplicate borrows for fields. Optional fields of concrete types directly reuse the already-generated formatter functions. Whether a parameter is optional, its encoding, and its function ID remain unaffected.
+
+## Scanning conventions
+
+Routes are public submodules under `api_dir`; each public `async fn` in a module is an interface, and parameter order defines the wire-format order. Public submodules nested under a route still belong to that route group.
+
+Framework parameters are not included in the frontend signature:
 
 - `&Ctx`.
-- `SetCookie` and `SetHeader`—if either appears, the interface is marked as writing response headers.
-- `Ext<T>`—extracted from the request context and passed in as `Ext(Rc<T>)`.
-- `StreamTx<T>`—marks the interface as a server-side streaming call; the entry type is `T`.
+- `SetCookie` and `SetHeader`—if either is present, the interface is marked as writing to response headers.
+- After importing with `use hix_cookie::Uid;`, write `Uid(uid): Uid` in the parameters. Inside the function body, `uid` has type `u64`. The generator identifies the current user from the parameter type and import path; it supports import aliases, while a type of the same name defined in a business module is still treated as a business parameter.
+- `Uid` requires login by default and generates `Uid::require(&_ctx)`. When the binding name is exactly `uid_or_0`, as in `Uid(uid_or_0): Uid` or `uid_or_0: Uid`, it generates `Uid::or_0(&_ctx)`, allowing guests to call with ID 0. The binding name determines the login requirement; renaming it requires regenerating the dispatcher. The client signature remains unchanged.
+- `Ext<T>` is used for other extractors and is passed in the form `Ext(Rc<T>)`. A captcha extractor used through an alias also generates the corresponding captcha call.
+- `StreamTx<T>`—marks the interface as a server-side streaming call; the item type is `T`.
 
-All other parameters are business input parameters. The function returns `hio_api_core::Result<T>` or `hio_api_core::Result<T, E>`; streaming functions return `hio_api_core::Result<()>` or `hio_api_core::Result<(), E>`. Wire-level `Result<T, E>` input parameters or stream elements must explicitly specify both type parameters and are rendered as `core::result::Result`.
+All remaining parameters are business input parameters. A function returns `hix::Result<T>` or `hix::Result<T, E>`; a streaming function returns `hix::Result<()>` or `hix::Result<(), E>`. An input parameter or stream element of the wire-level `Result<T, E>` must explicitly specify both type parameters and is rendered as `core::result::Result`.
 
-Paths of generated artifacts must be ASCII. After ASCII case folding, paths are checked for duplicates against built-in files and against each other; non-ASCII paths or conflicts abort before any files are written.
+The paths of generated artifacts must be ASCII. After ASCII case folding, paths are checked for duplicates against built-in files and against one another; non-ASCII paths or conflicts abort generation before any file is written.
 
-## Stable function numbering
+## Stable function IDs
 
-Before generation, the previous `Func` enum is read. Existing variants keep their numbers; deleted variants are retained as `// Variant = Id,` comments; new variants continue after the highest historical number. Numbers are never reassigned to other functions, so old clients remain compatible during canary upgrades. Numbers come only from `func.rs` in the output directory: if it is missing while other generated files are still present, unreadable, or unparsable, generation fails outright instead of renumbering; deleting the entire output directory is the explicit way to renumber.
+Before generation, the system reads the previous version of the `Func` enum. Existing variants keep their IDs; removed variants are kept as comments in the form `// Variant = Id,`; new variants are numbered after the highest historical ID. IDs are never reassigned to other functions, so old clients remain compatible during canary upgrades. IDs come solely from `func.rs` in the output directory: if that file is missing while other generated files still exist, cannot be read, or cannot be parsed, generation fails outright without renumbering; deleting the entire output directory is the explicit way to renumber.
 
 ## Input parameter wrapping
 
-Business input parameters are decoded uniformly at a single point:
+Business input parameters are decoded at the unified entry point:
 
 - No business input parameters: the request payload is empty.
-- The sole business input is a struct: the struct is decoded directly.
-- The sole business input is a scalar, container, tuple, or enum, or there are multiple inputs: a hidden `#[derive(icode::Decode)] struct __<Route><Fn>Args` is generated.
-- `&str` borrows are preserved, so the wrapper struct carries a lifetime; `&[u8]` is stored as `Vec<u8>` and re-borrowed at call time.
-- Trailing consecutive `Option<T>` fields automatically get `#[icode(default)]`, so older clients can omit them.
+- A single business input that is a struct: the struct is decoded directly.
+- A single business input that is a scalar, container, tuple, or enum, or multiple inputs: the system generates a hidden `#[derive(icode::Decode)] struct __<Route><Fn>Args`.
+- The borrow of `&str` is preserved, so the wrapper struct has a lifetime parameter; `&[u8]` is stored as `Vec<u8>` and reborrowed at call time.
+- Trailing consecutive `Option<T>` fields automatically receive the `#[icode(default)]` attribute so that older clients can omit those fields.
 
-Each route also generates a `Service` implementing `RpcHandler` and a `service()` constructor for use with `Router::put`.
+Each route generates a `Service` implementing `RpcHandler`; construct the service with `service()` and mount it via `Router::put`.
 
-## Type reachability
+The generated `func_meta` returns static metadata by function number, including the function name, log target, and source location. `SetCookie` or `SetHeader` in the signature sets `writes_head` to true, and `StreamTx<T>` sets `is_stream` to true. Both can take effect simultaneously. Regenerate the dispatcher after modifying the signature.
 
-The scanner traces `mod`, `use`, and `pub use` along input parameters, return values, streaming entries, and business errors, covering path dependencies within the workspace, and generates only truly reachable types.
+Generated log formatters redact fields with sensitive names such as `password` and `token` and omit fields marked `#[icode(skip)]`. If a serialized field is inaccessible, the formatter logs only the type name to avoid exposing private data through `Debug`.
 
-- Generic structs and enums are monomorphized based on their concrete type arguments.
-- `type` aliases are automatically expanded; aliases specified via `--bigint-type` do not generate files and use BigInt codec directly.
-- Field-level `#[icode(skip)]`, `#[icode(default)]`, and literal `#[icode(default = ...)]` are synced into the schema; a bare `#[icode(default)]` is derived only from a `Default::default()` that can be statically reproduced.
-- Both container-level and field-level `#[icode(...)]` are strictly parsed; unknown attributes and `default = ...` always produce errors.
-- Generation fails with the source file and line number when a `Default` impl is hand-written, an enum is missing `#[default]` or has multiple, a `Result` field is present, the default value is not a literal, a field without an explicit default follows a default field, or a reachable type lacks `Encode`/`Decode` derives.
+## Type Reachability
 
-## Frontend artifacts
+The scanner traces `mod`, `use`, and `pub use` through input parameters, return values, stream items, and business errors, covering path dependencies within the workspace, and generates only truly reachable types.
 
-Frontend artifacts mirror `icode.js`:
+- Generic structs and enums are monomorphized based on their concrete type parameters.
+- `type` aliases are expanded automatically; aliases specified via `--bigint-type` do not generate files but use the BigInt codec directly.
+- Field-level `#[icode(skip)]`, `#[icode(default)]`, and the literal form `#[icode(default = ...)]` are synchronized into the schema; a standalone `#[icode(default)]` is derived only when a statically reproducible `Default::default()` exists.
+- Container-level and field-level `#[icode(...)]` are strictly parsed; unknown attributes and `default = ...` always produce an error.
+- Generation fails and reports the source file and line number when any of the following occur: a hand-written `Default` implementation, a missing `#[default]` on an enum or multiple `#[default]` variants, a `Result`-typed field, a default value that is not a literal, a field without a default placed after a field with one, or a reachable type missing the `Encode`/`Decode` derive.
 
-- Repeated compound expressions are extracted into `_e.js` and `_d.js`, marked with `/*#__PURE__*/`; types with identical wire formats within the same namespace re-export the first codec directly.
-- Each named type generates `<Name>E.js` and `<Name>D.js`.
-- Struct field indices are exported as `export const Name = { field: 0 }`; enum variant numbers are exported similarly.
-- Each route generates `<route>.js`, importing `req` and `stream` from `--runtime`, and binding the function number, input encoder, result decoder, and error decoder.
-- `ty.d.ts` declares struct named tuples, read-only index constants, enum unions, and payload-carrying variants.
-- `///` doc comments are carried through to JS and `.d.ts`, converted to JSDoc.
+## Frontend Artifacts
+
+- Each route generates `<ComponentName>.hix/api.js` and `api.d.ts`. Root routes are written to `Root.hix/`.
+- Normal calls import `req`, and streaming calls import `stream`. When a captcha is required, use `reqCap` and `streamCap` instead.
+- Function numbers, parameter encoders, and result/error decoders are bound by the generator. Codecs used by a single route are inlined directly; definitions reused across routes are placed in `api.hix/`. A route name must not conflict with that directory.
+- Field indices and enum variant numbers are exported as numeric constants. Type declarations preserve named tuples, union types, and Rust doc comments.
+
+Place hand-written integration logic in the `_.js` file in the same directory. For example, `Todo.hix/_.js` imports the generated functions from `./api.js` and injects them into the `Todo` component. The generator only cleans up stale artifacts with a generated marker in the `.hix/` directory, preserving hand-written `_.js`, `_.d.ts`, and component source files. If a hand-written file already exists at the target path, the generator reports an error before writing.
 
 ## Limitations
 
 - `HashMap` and `HashSet` have no icode codec; use `BTreeMap` and `BTreeSet` instead.
-- Recursive types are rejected because the generated JS codec cannot express cycles.
-- `&[u8]` inputs are decoded as `Vec<u8>` in the wrapper struct and re-borrowed at call time, because icode has no decoder for borrowed byte slices.
-- `Cow` supports `str` only; explicit lifetimes allow only `'_`, while `'static` and named lifetimes are rejected; mutable borrow inputs are not supported.
-- `cfg` and `cfg_attr` cannot be used to gate API items, struct fields, or enum variants; the generator cannot evaluate the target feature on the command line and will report an error with the source code location.
+- Recursive types are rejected because the generated JS codec cannot express circular references.
+- `&[u8]` inputs are decoded as `Vec<u8>` in the wrapper struct and re-borrowed at call time, since icode has no decoder for borrowed byte slices.
+- `Cow` only supports `str`; explicit lifetimes allow only `'_`, while `'static` and named lifetimes are rejected; mutable borrow inputs are not supported.
+- `cfg` and `cfg_attr` cannot be used to conditionally control API items, struct fields, or enum variants; the generator cannot evaluate target features on the command line and will report an error with the source location.

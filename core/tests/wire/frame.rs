@@ -60,40 +60,23 @@ fn malformed_frame_reports_once() {
 }
 
 #[test]
-fn failed_frame_decode_keeps_the_cursor() {
-  // Call id 0 followed by an unknown state byte.
-  let raw = [0x00, 0x09];
-  let mut pos = 0;
-  assert_eq!(
-    FrameRef::decode(&raw, &mut pos).expect_err("bad state"),
-    FrameErr::BadState(9)
-  );
-  assert_eq!(pos, 0, "a failed decode must not advance the caller cursor");
-}
-
-#[test]
-fn frame_reader_reports_the_next_offset() {
-  let raw = encode(&[Frame::new(9, State::Ok, b"xy".to_vec())]);
+fn truncated_tail_keeps_the_last_complete_offset() {
+  let mut raw = Frame::new(5, State::Ok, b"abc".to_vec()).into_vec();
+  let end = raw.len();
+  Frame::new(6, State::StreamItem, vec![1, 2]).encode_into(&mut raw);
+  raw.pop();
   let mut reader = FrameReader::new(&raw);
-  assert_eq!(reader.pos(), 0);
-  let frame = reader.next().expect("frame").expect("decoded");
-  assert_eq!(frame.call_id, 9);
-  assert_eq!(reader.pos(), raw.len());
-  assert!(reader.next().is_none());
-}
-
-#[test]
-fn frame_ref_decode_advances_the_cursor() {
-  let raw = encode(&[
-    Frame::new(5, State::Ok, b"abc".to_vec()),
-    Frame::new(6, State::StreamEnd, Vec::new()),
-  ]);
-  let mut pos = 0;
-  let first = FrameRef::decode(&raw, &mut pos).expect("first");
-  assert_eq!(first.call_id, 5);
+  let first = reader.next().expect("first").expect("complete");
   assert_eq!(first.payload, b"abc");
-  let second = FrameRef::decode(&raw, &mut pos).expect("second");
+  assert_eq!(reader.pos(), end);
+  assert_eq!(reader.next(), Some(Err(FrameErr::Truncated)));
+  assert_eq!(reader.pos(), end);
+  assert!(reader.next().is_none());
+
+  raw.push(2);
+  let mut pos = end;
+  let second = FrameRef::decode(&raw, &mut pos).expect("retry after more bytes arrive");
   assert_eq!(second.call_id, 6);
-  assert_eq!(second.state, State::StreamEnd);
+  assert_eq!(second.payload, [1, 2]);
   assert_eq!(pos, raw.len());
 }

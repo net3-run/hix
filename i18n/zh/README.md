@@ -1,29 +1,14 @@
-# hio_api
+# hix
 
-基于 hio 线程本地异步运行时和 [icode](https://atomgit.com/i18n-site/rs/tree/main/icode) 列式二进制编解码器构建，统一支持 HTTP（HTTP/1.1、HTTP/2、HTTP/3）并集成动态证书缓存与流式批处理能力的框架。
-
-所有 RPC 请求统一使用 PUT；输入、输出和业务错误均通过 icode 编码。单个请求支持多路复用并发调用和服务端流式推送，并通过纯约定、零宏扫描自动生成增量枚举和浏览器端调用模块。
-
-## 设计目标
-
-- 统一的多协议服务器：默认提供 HTTP/1.1，TLS、HTTP/2（QUIC 完全自研）和 HTTP/3 可通过 feature 按需启用，并对外提供一致的路由与流式响应抽象。
-- 线程本地无锁架构：继承 hio 的每核独占事件循环模型；热路径不引入跨核锁、原子操作或动态分派装箱，中间件链在编译期完成单态化。
-- 分组批处理与多路复用流式传输：支持在路由上挂载独立中间件。同一路由的并发调用会打包到单个 PUT 请求中；服务端并发执行这些调用，并通过显式分帧的流式响应按完成顺序写回结果，同时支持单次调用的服务端持续推送。
-- 响应头写入屏障机制：代码生成器在编译期扫描接口签名中的 SetCookie 或 SetHeader，并生成 RpcHandler::writes_head。服务端会延迟发送响应头，直至所有响应头写入调用完成，随后合并响应头并恢复流式输出。
-- 单核无锁动态证书缓存：按 SNI 按需加载并合并并发请求，支持通配符共享和过期回调。同一缓存实例根据 ALPN 分别生成 TCP 和 QUIC 服务端配置。
-- 纯约定、零宏代码生成：通过 Rust 语法解析扫描约定目录和公有异步函数，增量维护 ID 永不复用的函数枚举及分发器，并生成可按需引入、支持摇树优化的 JS 模块，以及与 [icode.js](https://atomgit.com/i18n-site/rs/tree/main/icode.js) 保持一致的完整类型声明。
-- 浏览器按路由合并普通请求，支持独立的流式调用和取消。需要验证码时，只重试触发验证的调用，答案直接写入二进制请求体。
-- 零中断重启与优雅关机：集成用于资源释放的 ShutdownFlag 信号，并在 Linux 上与 systemd 协同实现零丢包热重启流程，涵盖 TCP 迁移以及基于 DCID 编码的内核级 QUIC 路由。
+在 Rust 中定义异步函数，用 [higen](https://atomgit.com/net3/hix/tree/main/gen) 生成服务端分发器和浏览器调用模块。浏览器通过二进制 PUT 发送请求，普通调用可合批，流式调用可逐项读取和取消。
 
 ## 模块布局
 
-本工作区仅包含上层 RPC 套件：
-
-- core (hio_api_core)：基于 icode 的流式批处理内核，定义了显式响应帧结构、State 状态码、Ctx 请求上下文与属性访问、每批提取器缓存、RpcHandler::writes_head 写头屏障以及 StreamTx。
-- cookie (hio_api_cookie)：设备 Cookie 中间件与 DeviceId 提取器；单个 i Cookie 携带固定长度标识符及签发日期。
-- [hix_captcha](https://crates.io/crates/hix_captcha) 提取二进制验证码答案并校验点选结果。
-- gen (higen)：一款 Rust 语法扫描与代码生成 CLI 工具，通过 clap_args 解析参数，生成增量稳定的 Func 枚举、服务器端分发器、前端编解码模块及类型声明。
-- WebC 纯 JS 组件 [hix](https://webc.site/zh/ui/hix) 处理请求合批、流式帧解析、验证码重试和状态回调。
+- [core](https://crates.io/crates/hix) 解析请求、并发执行子调用并按完成顺序发送响应帧。同一批调用共用上下文和提取结果。
+- [cookie](https://crates.io/crates/hix_cookie) 提供设备 Cookie 和当前用户提取器。
+- [captcha](https://crates.io/crates/hix_captcha) 提供取题和答案校验。
+- [gen](https://atomgit.com/net3/hix/tree/main/gen) 扫描 Rust 接口，维护稳定的函数编号，生成 Rust、JS 和 TypeScript 声明。
+- [WebC hix](https://webc.site/zh/ui/hix) 负责请求合批、读帧、重试和状态回调。只需自定义界面时可参考[待办示例](https://atomgit.com/net3/hix/tree/main/demo)。
 
 ## 后端易用性
 
@@ -45,7 +30,7 @@
 业务函数示例：
 
 ```rust
-use hio_api_core::{Ext, Result, SetCookie, State, StreamTx};
+use hix::{Ext, Result, SetCookie, State, StreamTx};
 use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -80,9 +65,9 @@ pub async fn profile(
   })
 }
 
-// 写头接口：当签名包含 SetCookie 或 SetHeader 时，在生成的 writes_head 中标记为 true。
+// SetCookie 或 SetHeader 会让生成器设置 FuncMeta::writes_head。
 pub async fn signin(
-  device: Ext<hio_api_cookie::DeviceId>,
+  device: Ext<hix_cookie::DeviceId>,
   _captcha: Ext<hix_captcha::Captcha>,
   cookie: SetCookie,
   mail: String,
@@ -159,12 +144,7 @@ impl Extract for AuthUser {
 
 ### 写头屏障与并发执行
 
-HTTP 响应头必须在首个响应体分块之前发送，否则服务器将无法再发出 Set-Cookie 头。
-
-代码生成器根据业务函数签名生成 RpcHandler::writes_head(&self, func_id: u32) -> bool；服务器根据批次是否包含写头调用切换输出模式：
-
-- 对于不含写头接口的普通批次，最外层中间件在写入 HTTP 响应头后立即刷新；子调用并发执行，并按完成顺序写回帧。
-- 当批次包含写头接口时，所有子调用仍并发启动，但 HTTP 响应头的刷新推迟到所有写头调用完成之后；提前完成的普通调用所产生的帧暂存于内存缓冲区。当最后一个写头调用完成或提前退出时，响应头被合并并立即发送，缓冲区被排空，直接流式输出随即恢复。
+生成器根据 `SetCookie` 和 `SetHeader` 参数标记需要写响应头的调用。没有写头调用时立即发头。否则，所有调用并发执行，响应帧暂存到有界队列，最后一个写头调用释放后发头。写头调用遇到队列已满或超时时会提前释放，因此必须在发送第一帧前设置好响应头。
 
 ### 路由、中间件与启动
 
@@ -172,7 +152,7 @@ HTTP 响应头必须在首个响应体分块之前发送，否则服务器将无
 
 ```rust
 use hio::srv::Server;
-use hio_api_cookie::CookieI;
+use hix_cookie::CookieI;
 use hio_srv::{Response, Router};
 use hio_srv_mw::{BodyLimit, Cors, CorsOrigin, RealIp, TraceLog};
 
@@ -218,11 +198,11 @@ pub async fn run() -> hio::IoResult<()> {
 
 ### 中间件与请求工具
 
-从 [set_cookie](https://atomgit.com/i18n-site/rs/tree/main/set_cookie) 和 [x_real_ip](https://atomgit.com/i18n-site/rs/tree/main/x_real_ip) 中提炼为线程本地中间件和提取器。设备 Cookie 由 `hio_api_cookie` 提供，通用 HTTP 中间件由 `hio_srv_mw` 提供，验证码凭证由 `hix_captcha` 提供：
+从 [set_cookie](https://atomgit.com/i18n-site/rs/tree/main/set_cookie) 和 [x_real_ip](https://atomgit.com/i18n-site/rs/tree/main/x_real_ip) 中提炼为线程本地中间件和提取器。设备 Cookie 由 `hix_cookie` 提供，通用 HTTP 中间件由 `hio_srv_mw` 提供，验证码凭证由 `hix_captcha` 提供：
 
-- CookieI：使用单一的 i Cookie，其值由十六字节设备标识符加固定四位签发日期组成；当缺失或格式无效时，生成随机字节并以 base64url 编码下发，属性包含 HttpOnly、Secure、Path=/、Partitioned，最长有效期四百天。
-- 自动续期：当签发日期超过默认约 12 天的续期间隔或处于未来时间时，重新签发相同的 i 并更新签发日期；间隔内的请求不写入响应头。边缘代理使用前 22 个字符作为稳定的路由键。
-- 域策略：默认为 CookieDomain::AUTO_TLD，从请求的 Host 中提取末尾的公共后缀标签（可通过 with_tld_level 调整）；也支持指定固定域的 CookieDomain::fixed 以及将作用域限定为当前 Host 的 CookieDomain::HOST_ONLY。
+- CookieI：使用单一的 i Cookie，其值由十六字节设备标识符加固定四位签发日期组成；当缺失或格式无效时，生成随机字节并以 base64url 编码下发，属性包含 `HttpOnly`、`Secure`、`Path=/` 和 `SameSite=Lax`，最长有效期四百天。
+- 自动续期：默认签发满 12 天或签发日领先当前日期超过一个续期间隔时，保留设备标识并更新签发日；间隔内的请求不写入响应头。边缘代理使用前 22 个字符作为稳定的路由键。
+- `CookieDomain::AUTO_TLD` 默认从 `X-Forwarded-Host` 提取可注册域名，缺失时使用请求目标或 `Host`。例如 `api.example.com.cn` 使用 `example.com.cn`。代理须覆盖客户端传入的转发头。也可用 `CookieDomain::fixed` 固定域名，或用 `CookieDomain::HOST_ONLY` 限定到当前主机。
 - RealIp：代理请求头默认不受信任；调用 .trusted() 后，按 CF-Connecting-IP、X-Real-IP、X-Forwarded-For 的优先级顺序解析客户端真实地址，若无匹配请求头或未启用信任则回退到对端连接地址。
 - `CaptchaToken` 读取未经验证的答案字节。需要自动校验时，挂载 `CaptchaLayer` 并在业务函数中声明 `Ext<Captcha>`。
 - `Cors` 处理跨域预检。验证码随请求体传输，无需单独配置请求头。
@@ -377,7 +357,7 @@ pub enum Func {
 import {
   NET_BASE, netSet, SOLVE, captchaSet, STATE_RATE_LIMIT, statusSet
 } from './ui/hix/_.js'
-import captchaSolve from './captcha.js'
+import captchaSolve from './captcha/_.js'
 import { captchaLoad } from './net.js'
 
 netSet(NET_BASE, '/api')
@@ -391,7 +371,7 @@ const off = statusSet(STATE_RATE_LIMIT, () => {
 
 ### 业务调用与自动批处理
 
-下面调用[待办事项示例](../../demo/README.md)生成的接口。末尾的可选参数是由数字常量与值组成的二元组列表。
+下面调用[待办事项示例](https://atomgit.com/net3/hix/tree/main/demo)生成的接口。末尾的可选参数是由数字常量与值组成的二元组列表。
 
 ```js
 import { REQ_SIGNAL } from './ui/hix/_.js'
@@ -413,32 +393,7 @@ for await (const step of progress(10, 100, [[REQ_SIGNAL, ac.signal]])) {
 - 同一路由上的单次调用会入队，首个条目调度微任务以批量刷新队列；当队列条目数或编码字节数达到上限时，立即发送该批次。
 - 带非空扩展列表的调用、验证码重试、达到单批字节阈值的请求和流式调用均独立发送。
 
-## 动态证书缓存
-
-针对多域名 TLS 和 QUIC 场景，提供证书加载接口和一个单核无锁缓存：
-
-- 解耦存储适配：hio_cert_trait::CertLoader 不要求 Send 约束，因此底层可直接持有线程本地连接池；load 方法接受可选的 SNI（无 SNI 时返回 CertScope::Default），并支持 Exact 和 Wildcard 作用域。
-- 并发合并与淘汰：hio_cert::CertStore 通过每核心 Rc 共享；对同一域名的并发冷加载会合并为一次带超时控制的上游获取；支持 S3-FIFO 和 LRU 淘汰策略、针对空结果和错误的负缓存，以及后台定期清理。
-- 到期安全移除：检测到过期证书时，将包含叶证书 SHA-256 指纹的 ExpiredCert 传递给 CertLoader::remove，防止在并发续期过程中误删新颁发的证书。
-- 跨协议复用：同一个 CertStore 根据配置的 ALPN 列表，通过 resolve_tcp 和 resolve_quic 生成并缓存 TCP 和 QUIC 服务器配置，并实现 SniResolve 接口以直接集成到 TLS 握手中。
-
-## 优雅关闭与零中断重启
-
-### 关闭信号与连接排空
-
-服务器通过 hio_signal::ShutdownFlag（Server::with_shutdown_flag 或外观方法 Server::with_ctrl_c）监控中断和终止信号：
-
-- 收到信号后，立即停止接受新连接，唤醒并关闭空闲长连接；同时向活跃的 HTTP/2 和 HTTP/3 连接发送 GOAWAY 帧，通知客户端进行迁移。
-- 在 drain_timeout 窗口内等待在途请求和活跃流自然完成，随后优雅地回收剩余连接，超时后终止进程。
-
-### Linux 热重启与 systemd 集成
-
-针对 Linux 每核心独立事件循环架构，hio_restart 和 hio_quic_dcid 协同工作，实现零丢包热重启：
-
-- 内核级流量分流与 TCP 迁移：每个工作核心通过 SO_REUSEPORT 监听端口；在 Linux 上，KernelRouter 会创建一个共享映射并附加一个 BpfProg（BPF_PROG_TYPE_SK_REUSEPORT）。新实例就绪后，active_gen 代际切换以将新连接路由至新进程，而 net.ipv4.tcp_migrate_req 则将尚未被 accept 取走的握手连接进行迁移。
-- 基于 DCID 的 QUIC 路由：QUIC 服务器将魔法版本号、代际编号和工作核心 ID 编码进目标连接标识符 DcidRoute。升级窗口期间，eBPF 程序将长报头握手包路由至新代际，将携带旧代际信息的短报头数据包路由回旧进程的对应核心，旧进程则通过发送 HTTP/3 GOAWAY 协同引导客户端迁移。
-- systemd 协调流程：服务单元采用 Type=notify 模式；SdNotify 向 systemd 报告 Ready、Reloading 和 Stopping 状态，并在通知旧实例进行排空前，通过 Unix 域套接字移交 BPF 映射的文件描述符。
-- 开发机与受限环境回退方案：在 macOS 上或缺少 CAP_BPF / CAP_NET_ADMIN 权限的环境中，系统自动降级为通过 Unix 域套接字的 SCM_RIGHTS（handoff_listener）移交监听文件描述符，并结合 GOAWAY 完成连接排空。
+证书缓存、连接排空和热重启由底层 [hio](https://atomgit.com/net3/hio) 提供。
 
 ## 构建此工作区
 
@@ -446,8 +401,9 @@ for await (const step of progress(10, 100, [[REQ_SIGNAL, ac.signal]])) {
 
 ## 本地测试
 
-在仓库根目录运行 `bun install`，并确保本机已缓存离线构建所需的 Rust 依赖。将 `tsc` 加入 `PATH` 可同时检查生成的类型声明。
+在仓库根目录运行 `bun i`，并确保本机已缓存离线构建所需的 Rust 依赖。将 `tsc` 加入 `PATH` 可同时检查生成的类型声明。
 
 - `./test.sh` 用 cargo-nextest 运行启用全部功能的 Rust 测试。
 - `./test.sh -p higen --test generate scan::` 只运行生成器的扫描测试。协议和设备测试可分别用 `-p hix --test wire` 和 `-p hix_cookie --test device` 选择。
+- `bun test test/e2e/e2e.test.js` 在临时目录中使用测试服务的 Cargo 清单和锁文件，重新生成 Rust 分发器和浏览器模块，再启动服务验证。首次运行前执行 `./demo/ui.sh` 安装浏览器运行时。单独编译测试服务前，先运行 `cargo run -p higen --bin higen -- test/e2e/e2e_srv -j target/e2e-ui`。
 - `./gate.sh --strict` 检查格式、Clippy、浏览器端到端测试、文档和 Rust 测试，失败时不重试。

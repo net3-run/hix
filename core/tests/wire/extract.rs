@@ -12,10 +12,6 @@ use hix_test::{assert_unary, rpc_req};
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _func_id: u32) -> bool {
-    false
-  }
-
   async fn call(&self, ctx: Rc<Ctx>, _func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
     match ctx.extract::<Ip>().await {
       Ok(ip) => {

@@ -4,49 +4,60 @@
 
 # hix
 
-Streaming batch RPC kernel built on the hio thread-local runtime and [icode](https://atomgit.com/i18n-site/rs/tree/main/icode), on top of [hio_srv](https://atomgit.com/net3/hio/tree/main/http/srv).
+Built on the hio single-core runtime and the streaming batch RPC kernel from [icode](https://atomgit.com/i18n-site/rs/tree/main/icode), running on top of [hio_srv](https://atomgit.com/net3/hio/tree/main/http/srv).
 
-This crate sits above the protocol server and is not re-exported by the `hio`
-facade; application code depends on it directly.
+A single PUT request can carry a batch of icode-encoded calls. The server concurrently executes all subcalls on the core that accepted the connection, then writes results into the response stream in completion order using an explicit frame structure; a single call can also continuously push data.
 
-One PUT request carries a batch of icode-encoded calls. The server runs every call concurrently on the core that accepted the connection and writes the results into an explicitly framed response stream in completion order; one call may also keep pushing items. When the batch contains a call that writes response headers, the head waits for the last such call and is sent once with every accumulated field.
-
-- [Features](#features)
-- [Usage](#usage)
+- [Core Features](#core-features)
+- [Usage Examples](#usage-examples)
 - [Interfaces](#interfaces)
 
-## Features
+## Core Features
 
-- The request body is a `CallLi`: parallel lists hold the call ids, function ids and icode-encoded arguments. Decoding validates equal lengths, non-zero, unique call ids and the count and byte limits, and rejects an oversized body before the columnar decoder allocates.
-- The response stream uses explicit frames inside the HTTP chunked body: `[uvarint call_id][u8 state][uvarint payload_len][payload_bytes]`. Call ids start at 1; call id 0 is reserved for a batch-level protocol error. Parsing never depends on transport packet boundaries, and the compact LEB128 varint rejects values wider than the target integer as well as non-minimal encodings with redundant bytes.
-- Frame parsing borrows the response buffer instead of copying payloads, so a caller can read frames in arrival order without extra allocation. A failed decode leaves the caller's cursor untouched.
-- Status codes cover success, stream items, stream end, business errors, captcha, unauthenticated, forbidden, rate limit, unknown function, invalid arguments, batch limit, internal failure and middleware failure.
-- The error model separates framework status from strongly typed business errors. A business error converts through `?`, a status may be returned bare or with an encoded payload, and a status from an extractor converts into any business result.
-- Concurrent calls of one batch share the request context. A custom extractor is cached by type: one `from_ctx` runs while the others wait; a failure is shared too, and a cancelled owner fails its waiters instead of hanging them.
-- `Ctx::attr` exposes the request attributes a mounted middleware attached, so an external `Extract` implementation reads them without the kernel knowing any business field. Device cookies, captcha tokens and the trusted client IP live in [hix_cookie](https://atomgit.com/net3/hix/tree/main/cookie), [hix_captcha](https://atomgit.com/net3/hix/tree/main/captcha) and [hio_srv_mw](https://atomgit.com/net3/hio/tree/main/http/srv_mw).
-- The write-head barrier follows a compile-time signature flag: without a head-writing call the response head is sent at once; with one, every call still starts concurrently, ordinary result frames wait in the writer, and the last head-writing call merges the accumulated headers and releases them together. The barrier is accounted from the call sender's `Drop`, so a panicking or cancelled head call still releases the head.
-- A call closes after its terminal frame; later frames of the same call are ignored.
-- A server-streaming call pushes items through `StreamTx`. When the client closes the connection the underlying sender fails at once, so the producer can stop.
-- All state stays in `Rc`, `Cell` and `RefCell`: no cross-core lock, atomic or boxed future enters the path.
+- `CallLi` consists of three equally long lists—`id_li`, `func_li`, and `arg_li`—plus an independent `extra_li: Vec<CallExtra>`. The extension list is empty by default. Each item comprises a non-zero, unique type number and binary data. Extension data counts toward both the per-item and total length limits. Read a specific extension via `ctx.extra(ExtraKind::CaptchaAnswer)`. See [Request Protocol](../../../i18n/zh/README.md) for details.
+- WebC clients assign call IDs incrementally starting from 1 within each batch. The server checks for incrementing IDs in a single pass but also accepts out-of-order, non-repeating non-zero IDs. ID 0 is reserved for batch-level errors only.
+- Response frames follow the format `[uvarint call_id][u8 state][uvarint payload_len][payload_bytes]`. Parsing does not depend on HTTP chunk boundaries. Variable-length integers use compact LEB128 encoding; values exceeding the integer bit width or containing redundant bytes trigger a protocol error.
+- Frame parsing borrows the response buffer directly without copying the payload, so callers can read frames in arrival order. On a decode failure, the caller's cursor does not advance.
+- Status codes cover: success, streaming entry, stream end, business error, CAPTCHA, unauthenticated, unauthorized, rate-limited, function not found, invalid input, batch limit exceeded, internal error, and middleware error.
+- The error model distinguishes framework status from strongly typed business errors. Business errors are automatically converted via `?`; status codes can be returned bare or carry an encoded payload. Status returned by extractors can also be converted to any business error type.
+- Concurrent subcalls within the same batch share the request context. Custom extractors are cached by type: when multiple subcalls extract the same type simultaneously, `from_ctx` runs only once and the remaining calls wait to reuse the result. Failures are shared as well; if an extraction task is canceled, waiting callers receive the error instead of hanging indefinitely.
+- `Ctx::attr` reads named attributes, while `Ctx::shared::<T>()` borrows objects injected by middleware through [hio_srv](https://atomgit.com/net3/hio/tree/main/http/srv). Device cookies, CAPTCHAs, and trusted client IPs are provided by [hix_cookie](https://crates.io/crates/hix_cookie), [hix_captcha](https://crates.io/crates/hix_captcha), and [hio_srv_mw](https://atomgit.com/net3/hio/tree/main/http/srv_mw), respectively.
+- The generator marks calls that require writing response headers based on function signatures. If a batch contains no such calls, headers are sent immediately; otherwise, they are sent collectively once all header-writing calls have released. Each call is counted only once. If the queue is full or a call times out, resources are released early to prevent response headers from blocking transmission.
+- `CallGuard` releases any pending header-write markers via `Drop` when a call ends, is canceled, or panics, and logs a final-state entry.
+- A call is closed once its termination frame is sent; any subsequent duplicate sends are ignored.
+- The server-side streaming interface continuously sends entries through `StreamTx`; when a client disconnects and the underlying channel is closed, send operations immediately return an error, allowing business tasks to exit.
+- All state uses `Rc`, `Cell`, and `RefCell`; no cross-core locks, atomic operations, or boxed futures are introduced.
 
-## Usage
+## Usage Examples
 
-The following example matches `examples/rpc.rs`.
+When generating a dispatcher with [higen](https://crates.io/crates/higen), declare `SetCookie`, `SetHeader`, or `StreamTx<T>` directly in the business function signature. After upgrading `hix` and `higen`, rerun `higen src/api -j web/ui` in your project.
+
+When writing an `RpcHandler` by hand, ordinary calls need only implement `call`. Implement `func_meta` only when you need to write response headers, return a stream, or specify a logging source. In the following `examples/rpc.rs`, function 2 sets a cookie before sending the first frame, and function 3 uses a streaming timeout.
 
 ```rust
 use core::str::from_utf8;
 use std::rc::Rc;
 
 use hio::rt::{Runtime, current_net_core};
-use hix::{Ctx, Extract, FrameTx, Result, RpcHandler, RpcService, SetCookie, State};
+use hix::{Ctx, Extract, FrameTx, FuncMeta, Result, RpcHandler, RpcService, SetCookie, State};
 use hio_srv::{Router, Server};
 
-// Demo dispatcher
+// Scheduler demo
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, func_id: u32) -> bool {
-    func_id == 2
+  fn func_meta(&self, func_id: u32) -> &'static FuncMeta {
+    match func_id {
+      2 => &FuncMeta {
+        writes_head: true,
+        ..FuncMeta::DEFAULT
+      },
+      3 => &FuncMeta {
+        is_stream: true,
+        ..FuncMeta::DEFAULT
+      },
+      _ => &FuncMeta::DEFAULT,
+    }
   }
 
   async fn call(
@@ -84,7 +95,7 @@ impl RpcHandler for Api {
   }
 }
 
-// Signed-in user, extracted once per batch
+// Extract the logged-in user only once per batch
 struct AuthUser {
   name: String,
 }
@@ -100,13 +111,13 @@ impl Extract for AuthUser {
   }
 }
 
-// Demo business error
+// Demonstrate a business error
 #[derive(Debug, icode::Encode)]
 enum BizErr {
   Locked,
 }
 
-// Business function: `?` forwards an extractor status through `Result<_, BizErr>`
+// Business function: the `?` operator propagates extractor status into `Result<_, BizErr>`
 async fn profile(ctx: &Ctx) -> Result<String, BizErr> {
   let user = ctx.extract::<AuthUser>().await?;
   if user.name.is_empty() {
@@ -115,7 +126,7 @@ async fn profile(ctx: &Ctx) -> Result<String, BizErr> {
   Ok(user.name.clone())
 }
 
-// Echoes one UTF-8 argument
+// Echo a UTF-8 parameter
 fn echo(arg: &[u8]) -> Result<String> {
   Ok(from_utf8(arg).unwrap_or_default().to_owned())
 }
@@ -131,17 +142,18 @@ fn main() -> hio::IoResult<()> {
 }
 ```
 
-`Extract::from_ctx` returns the crate `Result`, while `Ctx::extract` returns `StatusErr`; these conversions let a business function use `?` whether it returns `Result<T>` or `Result<T, BizErr>`.
+`Extract::from_ctx` returns this crate's `Result` type; `Ctx::extract` returns `StatusErr`. Both conversion paths allow business functions to use `?` to propagate errors directly, whether the function returns `Result<T>` or `Result<T, BizErr>`.
 
 ## Interfaces
 
-- `RpcHandler`: `writes_head` and `call`; generated code implements the dispatch of one function group.
-- `RpcService`: `new`, `with_cfg` and `with_batch_limit`; it implements `Handler`, mounts directly through `Router::put` and accepts middleware layers.
-- `Ctx`: `peer`, `ip`, `attr`, `attr_li`, `method`, `method_str`, `version`, `path`, `target`, `query`, `head`, `header`, `body` and `extract`.
-- `Extract` and `Ext`: the custom extractor contract and the wrapper handed to business functions.
-- `SetHeader`: append response fields and override the status. `SetCookie`: append cookies.
-- `FrameTx`: `send_state`, `send_status`, `ok`, `reply`, `reply_stream` and `stream_tx`.
-- `StreamTx`: `send`, writing `StreamItem` frames.
-- `State`, `ApiErr`, `StatusErr` and `Result`: status codes, the error carrier, the extractor status and the result alias.
-- `Frame`, `FrameRef`, `FrameReader`, `FrameErr` and `decode_frame_li`: response frame codec, where `FrameRef` borrows payloads from the source buffer.
-- `CallLi` and `RpcCfg`: the request batch and its count, length and raw-body limits.
+- `RpcHandler::func_meta` returns `&'static FuncMeta` by function number. The lookup happens once per call and is shared across header-write decisions, timeout selection, and logging. `FuncMeta::DEFAULT` uses the normal call timeout, does not delay response headers, and logs the function number.
+- `RpcHandler::call` decodes parameters and sends response frames. It returns `State::MissFunc` for an unknown function number.
+- `RpcService`: includes `new`, `with_cfg`, and `with_batch_limit`; implements the `Handler` trait and can be mounted directly on `Router::put`, with additional middleware layers stacked on top.
+- `Ctx`: Contains `peer`, `ip`, `attr`, `attr_li`, `shared`, `method`, `method_str`, `version`, `path`, `target`, `query`, `head`, `header`, `body`, `extra`, `extract`.
+- `Extract` and `Ext`: The contract for custom extractors, and wrapper types for business functions.
+- `SetHeader`: Appends response headers and overrides the status code. `SetCookie`: Appends a cookie.
+- `FrameTx`: Contains `send_state`, `send_status`, `ok`, `reply`, `reply_stream`, and `stream_tx`.
+- `StreamTx`: Contains a `send` method for sending `StreamItem` frames.
+- `State`, `ApiErr`, `StatusErr`, and `Result`: Aliases for status codes, error carriers, extractor status, and results.
+- `Frame`, `FrameRef`, `FrameReader`, `FrameErr`, and `decode_frame_li`: Types related to encoding/decoding of response frames, where `FrameRef` borrows the source buffer via zero-copy.
+- `CallLi` and `RpcCfg`: Request batches that allow setting limits on call count, length, and original request body size.

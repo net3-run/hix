@@ -31,10 +31,6 @@ async fn need_captcha(ctx: &Ctx) -> Result<(), BizErr> {
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _func_id: u32) -> bool {
-    false
-  }
-
   async fn call(&self, ctx: Rc<Ctx>, func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
     match func_id {
       PARSE => match ctx.extract::<CaptchaToken>().await {
@@ -153,10 +149,6 @@ mod verify_test {
   }
 
   impl RpcHandler for GuardApi {
-    fn writes_head(&self, _func_id: u32) -> bool {
-      false
-    }
-
     async fn call(&self, ctx: Rc<Ctx>, func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
       if func_id != 1 {
         let _ = tx.send_status(State::MissFunc).await;

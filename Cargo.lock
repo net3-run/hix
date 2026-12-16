@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "higen"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "clap_args",
  "hio",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "hix"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "hio",
  "hio_buf",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "hix_captcha"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "captcha_verify",
  "hio",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "hix_cookie"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "fastrand",
  "hio",
@@ -890,7 +890,9 @@ dependencies = [
  "hix_test",
  "icode",
  "itoa",
+ "psl",
  "thiserror",
+ "xtld",
 ]
 
 [[package]]
@@ -1108,6 +1110,21 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "psl"
+version = "2.1.279"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "88286b9288524f2cdb712ba7ad86955745bab536a600e93adde907f7a2abcc22"
+dependencies = [
+ "psl-types",
+]
+
+[[package]]
+name = "psl-types"
+version = "2.0.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "33cb294fe86a74cbcf50d4445b37da762029549ebeea341421c7c70370f86cac"
 
 [[package]]
 name = "quote"
@@ -1511,6 +1528,22 @@ checksum = "19b30876154155f3e59d8656076a97b40e456c8cc3383227146608a4727de79b"
 dependencies = [
  "anyhow",
  "log",
+]
+
+[[package]]
+name = "xstr"
+version = "0.1.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74ead2b97cf303e2522b08925e90330d75feaaec7d07ac8aa16fbf60728da1b2"
+
+[[package]]
+name = "xtld"
+version = "0.1.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a93652ca54819a3d0d5b1546a735295955c4f34f6446e827ee7963c48b5bf98"
+dependencies = [
+ "psl",
+ "xstr",
 ]
 
 [[package]]

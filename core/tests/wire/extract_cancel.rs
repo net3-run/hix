@@ -37,10 +37,6 @@ static VTABLE: RawWakerVTable = RawWakerVTable::new(cancel_on_clone, |_| {}, |_|
 struct Api;
 
 impl RpcHandler for Api {
-  fn writes_head(&self, _: u32) -> bool {
-    false
-  }
-
   async fn call(&self, ctx: Rc<Ctx>, _: u32, _: u32, _: Vec<u8>, tx: FrameTx) {
     let owner_ctx = Rc::clone(&ctx);
     let mut owner = Box::pin(async move {

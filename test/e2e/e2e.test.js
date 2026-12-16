@@ -1,13 +1,5 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
-import {
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -34,7 +26,6 @@ import {
 
 const HERE = import.meta.dirname,
   REPO = join(HERE, '..', '..'),
-  HIO = join(REPO, '..', 'hio'),
   SRV_DIR = join(HERE, 'e2e_srv'),
   delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   cleanEnv = () => {
@@ -70,34 +61,6 @@ const HERE = import.meta.dirname,
     }
     return [out, err]
   },
-  writeManifest = (dir) => {
-    const dep = (path) => '{ path = "' + join(REPO, path) + '" }'
-    writeFileSync(
-      join(dir, 'Cargo.toml'),
-      `[package]
-name = "hix_e2e_srv"
-version = "0.0.0"
-edition = "2024"
-publish = false
-
-[workspace]
-
-[dependencies]
-hio = { path = "${join(HIO, 'hio')}", default-features = false, features = ["epoll", "tcp", "signal"] }
-hix = ${dep('core')}
-hix_cookie = ${dep('cookie')}
-hix_captcha = ${dep('captcha')}
-hio_srv = { path = "${join(HIO, 'http/srv')}" }
-hio_srv_mw = { path = "${join(HIO, 'http/srv_mw')}" }
-hio_exec = { path = "${join(HIO, 'kernel/exec')}" }
-icode = "0.1.1"
-
-[lints.clippy]
-absolute_paths = "deny"
-disallowed_types = "deny"
-`
-    )
-  },
   spyFetch = () => {
     const call_li = []
     netSet(NET_FETCH, async (url, init) => {
@@ -128,8 +91,11 @@ let temp_dir = null,
   hook_li = []
 
 beforeAll(async () => {
-  temp_dir = mkdtempSync(join(tmpdir(), 'hix_e2e_'))
-  symlinkSync(join(REPO, 'node_modules'), join(temp_dir, 'node_modules'), 'dir')
+  // Keep the manifest's relative path dependencies and generate both sides from scratch.
+  temp_dir = mkdtempSync(join(HERE, '.hix-'))
+  for (const file of ['Cargo.toml', 'Cargo.lock', 'src/main.rs', 'src/api']) {
+    cpSync(join(SRV_DIR, file), join(temp_dir, file), { recursive: true })
+  }
   gen_js = join(temp_dir, 'ui')
   mkdirSync(gen_js)
   symlinkSync(
@@ -137,9 +103,6 @@ beforeAll(async () => {
     join(gen_js, 'hix'),
     'dir'
   )
-  const crate = join(temp_dir, 'srv')
-  cpSync(SRV_DIR, crate, { recursive: true })
-  writeManifest(crate)
 
   await run(
     'cargo',
@@ -154,7 +117,7 @@ beforeAll(async () => {
       '--bin',
       'higen',
       '--',
-      crate,
+      temp_dir,
       '-j',
       gen_js
     ],
@@ -166,7 +129,7 @@ beforeAll(async () => {
       'build',
       '--offline',
       '--manifest-path',
-      join(crate, 'Cargo.toml'),
+      join(temp_dir, 'Cargo.toml'),
       '--target-dir',
       join(REPO, 'target')
     ],
