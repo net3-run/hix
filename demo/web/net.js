@@ -20,7 +20,7 @@ export const captchaLoad = async (signal) => {
       signal
     })
     if (!resp.ok) throw new Error('captcha HTTP ' + resp.status)
-    return new Uint8Array(await resp.arrayBuffer())
+    return resp.bytes()
   },
   putCnt = () => put_cnt,
   putOn = (fn) => {

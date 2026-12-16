@@ -2,18 +2,19 @@
 
 use core::{
   cell::Cell,
+  fmt::Display,
   future::{Future, Ready, ready},
   time::Duration,
 };
 use std::rc::Rc;
 
-use hio_exec::{Either, select, spawn_local, timeout};
+use hio_exec::{select, spawn_local, timeout};
 use hio_http_base::vocab::StatusCode;
 use hio_srv::{Ctx as SrvCtx, Handler, Response, StreamBody};
 use hio_srv_mw::real_ip_of;
 
 use crate::{
-  call::{CallLi, RpcCfg},
+  call::{CallLi, DEFAULT_BATCH_LIMIT, RpcCfg},
   ctx::Ctx,
   frame::Frame,
   log_fmt::{BatchErrRec, FuncMeta, LogArg, emit_batch_err},
@@ -38,9 +39,6 @@ fn next_req_id() -> u64 {
 
 /// Chunks buffered between the call tasks and the connection writer.
 const FRAME_CHAN_CAP: usize = 32;
-
-/// Calls whose write-head flags fit one stack bitmask.
-const HEAD_MASK_CAP: usize = u64::BITS as usize;
 
 /// One grouped RPC handler.
 ///
@@ -165,49 +163,29 @@ impl<H: RpcHandler + 'static> RpcService<H> {
     let req_id = next_req_id();
     let ip = real_ip_of(&srv);
     let body = srv.body();
-    if body.is_empty() {
-      emit_batch_err(&BatchErrRec {
-        req_id,
-        ip,
-        state: State::ArgsInvalid,
-        byte_cnt: 0,
-        detail: Some(&"empty body"),
-      });
-      return frame_response(State::ArgsInvalid);
-    }
-    // Reject an oversized body before the columnar decoder allocates.
-    if body.len() > self.cfg.max_raw_len() {
-      emit_batch_err(&BatchErrRec {
-        req_id,
-        ip,
-        state: State::BatchLimit,
-        byte_cnt: body.len(),
-        detail: Some(&"raw body too large"),
-      });
-      return frame_response(State::BatchLimit);
-    }
-    let call_li = match icode::decode::<CallLi>(body) {
-      Ok(call_li) => call_li,
-      Err(err) => {
-        emit_batch_err(&BatchErrRec {
-          req_id,
-          ip,
-          state: State::ArgsInvalid,
-          byte_cnt: body.len(),
-          detail: Some(&err),
-        });
-        return frame_response(State::ArgsInvalid);
-      }
-    };
-    if let Err(state) = call_li.check(&self.cfg) {
+    let reject = |state, detail: &dyn Display| {
       emit_batch_err(&BatchErrRec {
         req_id,
         ip,
         state,
         byte_cnt: body.len(),
-        detail: Some(&"batch check failed"),
+        detail: Some(detail),
       });
-      return frame_response(state);
+      frame_response(state)
+    };
+    if body.is_empty() {
+      return reject(State::ArgsInvalid, &"empty body");
+    }
+    // Bound the raw body before the columnar decoder allocates.
+    if body.len() > self.cfg.max_raw_len() {
+      return reject(State::BatchLimit, &"raw body too large");
+    }
+    let call_li = match icode::decode::<CallLi>(body) {
+      Ok(batch) => batch,
+      Err(err) => return reject(State::ArgsInvalid, &err),
+    };
+    if let Err(state) = call_li.check(&self.cfg) {
+      return reject(state, &"batch check failed");
     }
     let CallLi {
       id_li,
@@ -216,38 +194,30 @@ impl<H: RpcHandler + 'static> RpcService<H> {
       extra_li,
     } = call_li;
     let ctx = Rc::new(Ctx::from_srv(srv, extra_li));
-    // Resolve every write-head flag once, so the count and the spawned tasks
-    // cannot disagree about a handler that is not a pure function. A small
-    // batch keeps the flags in one stack word instead of a heap vector.
-    let call_cnt = func_li.len();
-    let mut head_mask = 0u64;
-    let mut head_li = Vec::new();
-    let mut pending_head_cnt = 0usize;
-    if call_cnt <= HEAD_MASK_CAP {
-      for (idx, &func_id) in func_li.iter().enumerate() {
-        if self.handler.writes_head(func_id) {
-          head_mask |= 1u64 << idx;
-          pending_head_cnt += 1;
-        }
-      }
+    // Resolve each flag once. Default-sized batches need no heap storage.
+    let mut stack = [false; DEFAULT_BATCH_LIMIT];
+    let mut heap;
+    let head_li = if func_li.len() <= stack.len() {
+      &mut stack[..func_li.len()]
     } else {
-      head_li.reserve(call_cnt);
-      for &func_id in &func_li {
-        let head = self.handler.writes_head(func_id);
-        head_li.push(head);
-        pending_head_cnt += usize::from(head);
-      }
+      heap = vec![false; func_li.len()];
+      &mut heap[..]
+    };
+    let mut pending_head_cnt = 0;
+    for (head, &func_id) in head_li.iter_mut().zip(&func_li) {
+      *head = self.handler.writes_head(func_id);
+      pending_head_cnt += usize::from(*head);
     }
     let deferred = pending_head_cnt > 0;
     let (tx, body) = StreamBody::channel(FRAME_CHAN_CAP);
     let shared = Rc::new(BatchShared::new(tx, Rc::clone(&ctx), pending_head_cnt));
     let cfg = self.cfg;
-    for (idx, ((call_id, func_id), arg)) in id_li.into_iter().zip(func_li).zip(arg_li).enumerate() {
-      let head = if call_cnt <= HEAD_MASK_CAP {
-        head_mask & (1u64 << idx) != 0
-      } else {
-        head_li[idx]
-      };
+    for (((call_id, func_id), arg), &head) in id_li
+      .into_iter()
+      .zip(func_li)
+      .zip(arg_li)
+      .zip(head_li.iter())
+    {
       let meta = self
         .handler
         .func_meta(func_id)
@@ -274,27 +244,16 @@ impl<H: RpcHandler + 'static> RpcService<H> {
           slow_threshold: cfg.slow_threshold,
         },
       );
-      let log_tx = frame_tx.clone();
-      let close_shared = cfg.cancel_on_close.then(|| Rc::clone(&shared));
-      // The call owns its sender: when the future returns, panics or is
-      // cancelled, dropping the last clone accounts the head barrier.
-      spawn_local(async move {
-        run_call(
-          handler,
-          call_ctx,
-          CallRunSpec {
-            func_id,
-            call_id,
-            arg,
-            frame_tx,
-            log_tx,
-            timeout_limit,
-            close_shared,
-          },
-        )
-        .await;
-      })
-      .detach();
+      let guard = CallGuard {
+        tx: frame_tx.clone(),
+        timeout_limit: None,
+      };
+      let call = async move {
+        handler
+          .call(call_ctx, func_id, call_id, arg, frame_tx)
+          .await
+      };
+      spawn_local(run_call(call, guard, timeout_limit, cfg.cancel_on_close)).detach();
     }
     let mut resp = if deferred {
       Response::stream_deferred(body)
@@ -314,95 +273,41 @@ impl<H: RpcHandler + 'static> RpcService<H> {
   }
 }
 
-/// Inputs bundled for one spawned call task.
-struct CallRunSpec {
-  func_id: u32,
-  call_id: u32,
-  arg: Vec<u8>,
-  frame_tx: FrameTx,
-  log_tx: FrameTx,
-  timeout_limit: Option<Duration>,
-  close_shared: Option<Rc<BatchShared>>,
-}
-
-/// Ensures every call emits exactly one terminal log record even on panic or drop.
+/// The same drop path releases the barrier and logs completion, cancellation and panic.
 struct CallGuard {
   tx: FrameTx,
   timeout_limit: Option<Duration>,
-  logged: bool,
-}
-
-impl CallGuard {
-  #[inline]
-  const fn new(tx: FrameTx) -> Self {
-    Self {
-      tx,
-      timeout_limit: None,
-      logged: false,
-    }
-  }
-
-  #[inline]
-  fn mark_timeout(&mut self, limit: Duration) {
-    self.timeout_limit = Some(limit);
-  }
-
-  /// Emits the terminal log record and marks the guard completed.
-  fn finish(mut self) {
-    self.logged = true;
-    self.tx.leave_head();
-    self.tx.emit_terminal(self.timeout_limit);
-  }
 }
 
 impl Drop for CallGuard {
   fn drop(&mut self) {
-    if self.logged {
-      return;
-    }
     self.tx.leave_head();
     self.tx.emit_terminal(self.timeout_limit);
   }
 }
 
-/// Executes one RPC call under optional timeout and disconnect cancellation.
-async fn run_call<H: RpcHandler>(handler: Rc<H>, ctx: Rc<Ctx>, spec: CallRunSpec) {
-  let CallRunSpec {
-    func_id,
-    call_id,
-    arg,
-    frame_tx,
-    log_tx,
-    timeout_limit,
-    close_shared,
-  } = spec;
-  let mut guard = CallGuard::new(log_tx.clone());
-  let call_fut = handler.call(ctx, func_id, call_id, arg, frame_tx);
-  match (timeout_limit, close_shared) {
-    (Some(limit), Some(shared)) => match select(timeout(limit, call_fut), shared.closed()).await {
-      Either::Left(Ok(())) => {}
-      Either::Left(Err(_)) => {
-        guard.mark_timeout(limit);
-        log_tx.leave_head();
-        let _ = select(log_tx.send_status(State::Timeout), shared.closed()).await;
-      }
-      Either::Right(()) => {}
-    },
-    (Some(limit), None) => {
-      if timeout(limit, call_fut).await.is_err() {
-        guard.mark_timeout(limit);
-        log_tx.leave_head();
-        let _ = log_tx.send_status(State::Timeout).await;
-      }
+/// Disconnect cancellation covers both the call and sending its timeout frame.
+async fn run_call(
+  call: impl Future<Output = ()>,
+  mut guard: CallGuard,
+  timeout_limit: Option<Duration>,
+  cancel_on_close: bool,
+) {
+  let run = async {
+    let Some(limit) = timeout_limit else {
+      return call.await;
+    };
+    if timeout(limit, call).await.is_err() {
+      guard.timeout_limit = Some(limit);
+      guard.tx.leave_head();
+      let _ = guard.tx.send_status(State::Timeout).await;
     }
-    (None, Some(shared)) => {
-      let _ = select(call_fut, shared.closed()).await;
-    }
-    (None, None) => {
-      call_fut.await;
-    }
+  };
+  if cancel_on_close {
+    let _ = select(run, guard.tx.closed()).await;
+  } else {
+    run.await;
   }
-  guard.finish();
 }
 
 impl<S, H: RpcHandler + 'static> Handler<S, ()> for RpcService<H> {

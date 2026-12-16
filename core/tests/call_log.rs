@@ -431,22 +431,26 @@ fn decode_miss_func_and_batch_errors_are_logged() {
 fn unary_timeout_releases_head_barrier_and_logs_warn() {
   with_capture(async |driver| {
     let body = encode_batch(&[4]);
-    let svc = RpcService::new(LogApi).with_call_timeout(Some(Duration::from_millis(5)));
-    let resp = send_rpc(&driver, svc, &body).await;
-    assert_eq!(resp.status, 200);
-    let frame = sole_frame(&resp);
-    assert_eq!(frame.call_id, 1);
-    assert_eq!(frame.state, State::Timeout);
+    for cancel in [false, true] {
+      let svc = RpcService::new(LogApi)
+        .with_call_timeout(Some(Duration::from_millis(5)))
+        .with_cancel_on_close(cancel);
+      let resp = send_rpc(&driver, svc, &body).await;
+      assert_eq!(resp.status, 200);
+      let frame = sole_frame(&resp);
+      assert_eq!(frame.call_id, 1);
+      assert_eq!(frame.state, State::Timeout);
 
-    let log_li = settled_log_li().await;
-    assert_eq!(log_li.len(), 1, "log_li: {log_li:?}");
-    assert_eq!(log_li[0].level, Level::Warn);
-    assert_eq!(log_li[0].limit_ms, Some(5));
-    assert!(
-      log_li[0].msg.starts_with("auth::hang_head timeout "),
-      "msg: {}",
-      log_li[0].msg
-    );
+      let log_li = settled_log_li().await;
+      assert_eq!(log_li.len(), 1, "log_li: {log_li:?}");
+      assert_eq!(log_li[0].level, Level::Warn);
+      assert_eq!(log_li[0].limit_ms, Some(5));
+      assert!(
+        log_li[0].msg.starts_with("auth::hang_head timeout "),
+        "msg: {}",
+        log_li[0].msg
+      );
+    }
   });
 }
 
@@ -500,7 +504,12 @@ fn cancel_on_close_aborts_stalled_stream_and_logs_warn() {
   with_capture(async |driver| {
     let (listener, addr) = listen(&driver);
     let flag = ShutdownFlag::new();
-    let app = Router::new().put("/rpc", RpcService::new(LogApi).with_cancel_on_close(true));
+    // Closing first must cancel the timeout and produce just one terminal log.
+    let svc = RpcService::new(LogApi)
+      .with_cancel_on_close(true)
+      .with_stream_timeout(Some(Duration::from_secs(1)))
+      .with_log_stream_frame(false);
+    let app = Router::new().put("/rpc", svc);
     let srv = Server::with_listener(listener)
       .cfg(SrvCfg::new().with_drain_timeout(Duration::from_millis(50)))
       .with_shutdown_flag(flag.clone());
@@ -513,20 +522,20 @@ fn cancel_on_close_aborts_stalled_stream_and_logs_warn() {
     assert!(!head_bytes.is_empty());
     sleep(Duration::from_millis(2)).await;
     drop(client);
-    let mut aborted = false;
+    let mut log_li = Vec::new();
     for _ in 0..64 {
-      if take_log_li()
-        .into_iter()
-        .any(|e| e.level == Level::Warn && e.msg.contains("aborted"))
-      {
-        aborted = true;
+      log_li = take_log_li();
+      if !log_li.is_empty() {
         break;
       }
       sleep(Duration::from_millis(2)).await;
     }
     flag.set();
     let _ = task.await;
-    assert!(aborted, "expected aborted stream log after client close");
+    log_li.extend(settled_log_li().await);
+    assert_eq!(log_li.len(), 1, "{log_li:?}");
+    assert_eq!(log_li[0].level, Level::Warn);
+    assert!(log_li[0].msg.contains("aborted"), "{log_li:?}");
   });
 }
 

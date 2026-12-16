@@ -176,12 +176,14 @@ impl CallLi {
 
 /// Whether every call id is distinct and non-zero.
 ///
-/// The default batch fits in one stack array, so checking does not touch the
-/// heap. Sorting costs O(n log n) and replaces a hash set of the same size;
-/// zero sorts first, so its absence is one comparison on the head.
+/// The JS client sends increasing ids, so the common case needs no copy or sort.
+/// Unordered ids remain valid; sort a scratch copy only for that case.
 fn id_li_ok(id_li: &[u32]) -> bool {
-  if let [id] = id_li {
-    return *id != 0;
+  if id_li[0] == 0 {
+    return false;
+  }
+  if id_li.is_sorted_by(|a, b| a < b) {
+    return true;
   }
   let mut buf = [0u32; DEFAULT_BATCH_LIMIT];
   let mut heap;
@@ -194,5 +196,5 @@ fn id_li_ok(id_li: &[u32]) -> bool {
     &mut heap[..]
   };
   id_li.sort_unstable();
-  id_li.first().is_some_and(|&id| id != 0) && id_li.windows(2).all(|pair| pair[0] != pair[1])
+  id_li[0] != 0 && id_li.is_sorted_by(|a, b| a < b)
 }

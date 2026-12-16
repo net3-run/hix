@@ -1,19 +1,21 @@
-# hio_api_core
+# hix
 
 基于 hio 单核运行时与来自 [icode](https://atomgit.com/i18n-site/rs/tree/main/icode) 的流式批量 RPC 内核构建，运行于 [hio_srv](https://atomgit.com/net3/hio/tree/main/http/srv) 之上。
 
-单个 PUT 请求可承载一批 icode 编码的调用。服务器在接受连接的核上并发执行所有子调用，并按完成顺序将结果写入显式帧结构的响应流；单个调用亦可持续推送数据。若批处理中包含写入响应头的调用，则头信息将被暂存，直至最后一个写入响应头的调用完成后一并发出。
+单个 PUT 请求可承载一批 icode 编码的调用。服务器在接受连接的核上并发执行所有子调用，并按完成顺序将结果写入显式帧结构的响应流；单个调用亦可持续推送数据。
 
 ## 核心特性
 
 - `CallLi` 由三个等长列表 `id_li`、`func_li`、`arg_li` 和独立的 `extra_li: Vec<CallExtra>` 组成。扩展列表默认为空。每项由非零且唯一的类型编号和二进制数据组成。扩展数据计入单项与总长度限制。通过 `ctx.extra(ExtraKind::CaptchaAnswer)` 读取指定扩展。详见[请求协议](../../../i18n/zh/README.md)。
-- 响应流在 HTTP 分块传输体内采用显式帧结构：`[uvarint call_id][u8 state][uvarint payload_len][payload_bytes]`；调用序列号从 1 起，0 保留用于批处理级协议错误；解析不依赖传输层报文边界；变长整数采用紧凑 LEB128 编码，超出整数位宽或含冗余字节的非最小化编码将被视为协议错误而拒绝。
+- WebC 客户端在每批中从 1 开始递增分配调用 ID。服务端用一次遍历检查递增 ID，也接受乱序且互不重复的非零 ID。0 只用于批次级错误。
+- 响应帧格式为 `[uvarint call_id][u8 state][uvarint payload_len][payload_bytes]`。解析不依赖 HTTP 分块边界。变长整数采用紧凑 LEB128 编码，超出整数位宽或含冗余字节会触发协议错误。
 - 帧解析直接借用响应缓冲区，无需复制有效载荷，调用方可按到达顺序读取帧。解码失败时调用方的游标不前移。
 - 状态码涵盖：成功、流式入口、流结束、业务错误、验证码、未认证、未授权、限流、函数未找到、输入无效、批处理超限、内部错误及中间件错误。
 - 错误模型将框架状态与强类型业务错误加以区分。业务错误可通过 `?` 自动转换；状态码既可裸返回，也可携带编码后的有效载荷。提取器返回的状态亦可转换为任意业务错误类型。
 - 同一批次内的并发子调用共享请求上下文。自定义提取器按类型缓存：当多个子调用同时提取相同类型时，`from_ctx` 仅运行一次，其余调用则等待复用结果。失败情况同样共享；若提取任务被取消，等待者将收到错误，而不会无限期挂起。
-- `Ctx::attr` 读取具名属性，`Ctx::shared::<T>()` 借用中间件通过 [hio_srv](https://atomgit.com/net3/hio/tree/main/http/srv) 注入的对象。设备 Cookie、验证码和可信客户端 IP 分别由 [hio_api_cookie](https://atomgit.com/net3/hio_api/tree/main/cookie)、[hio_api_captcha](https://atomgit.com/net3/hio_api/tree/main/captcha) 和 [hio_srv_mw](https://atomgit.com/net3/hio/tree/main/http/srv_mw) 提供。
-- 头部写入屏障在编译时通过签名标记：若批次中无头部写入调用，响应头将立即发送。若存在此类调用，则所有子调用首先并发执行，普通调用的结果帧被暂存，待最后一个头部写入调用完成后，合并并一次性释放头部。该屏障由调用发送者的 `Drop` 操作触发，因此即使头部写入调用发生 panic 或被取消，头部仍会被释放。
+- `Ctx::attr` 读取具名属性，`Ctx::shared::<T>()` 借用中间件通过 [hio_srv](https://atomgit.com/net3/hio/tree/main/http/srv) 注入的对象。设备 Cookie、验证码和可信客户端 IP 分别由 [hix_cookie](https://crates.io/crates/hix_cookie)、[hix_captcha](https://crates.io/crates/hix_captcha) 和 [hio_srv_mw](https://atomgit.com/net3/hio/tree/main/http/srv_mw) 提供。
+- 生成器按函数签名标记需要写响应头的调用。批次没有此类调用时立即发头，否则等所有写头调用释放后统一发送。每个调用只计一次。队列已满或调用超时时会提前释放，避免响应头阻塞发送。
+- `CallGuard` 在调用结束、取消或 panic 时通过 `Drop` 释放仍待处理的写头标记，并记录一次终态日志。
 - 调用在其终止帧发送后即被关闭；后续的重复发送将被忽略。
 - 服务器端流式接口通过 `StreamTx` 持续发送条目；当客户端断开连接并关闭底层通道时，发送操作会立即返回错误，从而允许业务任务退出。
 - 所有状态均使用 `Rc`、`Cell` 和 `RefCell`；未引入跨核心锁、原子操作或装箱的 future。
@@ -27,7 +29,7 @@ use core::str::from_utf8;
 use std::rc::Rc;
 
 use hio::rt::{Runtime, current_net_core};
-use hio_api_core::{Ctx, Extract, FrameTx, Result, RpcHandler, RpcService, SetCookie, State};
+use hix::{Ctx, Extract, FrameTx, Result, RpcHandler, RpcService, SetCookie, State};
 use hio_srv::{Router, Server};
 
 // 演示调度器

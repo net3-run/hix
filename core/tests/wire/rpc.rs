@@ -17,8 +17,8 @@ use hio_tcp::TcpStream;
 use hio_test_http::{ClientConn, Resp, connect, listen, request};
 use hio_trait::{DriverCfg, SignalKind};
 use hix::{
-  CallExtra, CallLi, Ctx, Ext, ExtraKind, Extract, FrameTx, Result, RpcCfg, RpcHandler, RpcService,
-  SetCookie, SetHeader, State, decode_frame_li,
+  CallExtra, CallLi, Ctx, DEFAULT_BATCH_LIMIT, Ext, ExtraKind, Extract, FrameTx, Result, RpcCfg,
+  RpcHandler, RpcService, SetCookie, SetHeader, State, decode_frame_li,
 };
 use hix_test::{assert_in_order, assert_unary, rpc_req, sole_frame};
 
@@ -296,6 +296,40 @@ fn concurrent_call_complete_out_of_order() {
     assert_in_order(&frame_li, &[(2, "fast"), (1, "slow")]);
     assert_eq!(max_active.get(), 2, "both calls started concurrently");
   });
+}
+
+#[test]
+fn large_unordered_batch_keeps_ids_and_late_header() {
+  const CNT: usize = DEFAULT_BATCH_LIMIT + 1;
+  let mut batch = CallLi {
+    id_li: (1..=CNT as u32).rev().collect(),
+    func_li: vec![2; CNT],
+    arg_li: vec![Vec::new(); CNT],
+    ..CallLi::default()
+  };
+  // The last writer is outside the stack-sized scratch space.
+  batch.func_li[CNT - 1] = 19;
+  batch.id_li[0] = u32::MAX;
+  let svc = RpcService::new(Api::default()).with_batch_limit(CNT);
+  with_rpc(svc, async |mut client| {
+    let body = icode::encode(&batch);
+    client.send(&request("PUT", "/rpc", "x", USER, &body)).await;
+    let resp = client.recv_response().await;
+    assert_eq!(resp.status, 201);
+    let mut expected = vec![(1, "created")];
+    expected.extend((2..CNT as u32).map(|id| (id, "fast")));
+    expected.push((u32::MAX, "fast"));
+    assert_unary(&resp.body, &expected);
+  });
+
+  let cfg = RpcCfg {
+    batch_limit: CNT,
+    ..RpcCfg::default()
+  };
+  batch.id_li[CNT - 1] = u32::MAX;
+  assert_eq!(batch.check(&cfg), Err(State::ArgsInvalid));
+  batch.id_li[CNT - 1] = 0;
+  assert_eq!(batch.check(&cfg), Err(State::ArgsInvalid));
 }
 
 #[test]

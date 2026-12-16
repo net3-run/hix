@@ -1,5 +1,7 @@
 //! Explicit response frame codec: `[uvarint call_id][u8 state][uvarint len][payload]`.
 
+use hio_buf::LocalBuf;
+
 use crate::{error::FrameErr, state::State};
 
 /// Upper bound of the fixed frame header: call id, state byte and a payload
@@ -30,55 +32,44 @@ impl Frame {
 
   /// Appends the wire encoding to `out`.
   pub fn encode_into(&self, out: &mut Vec<u8>) {
-    out.reserve(FRAME_HEAD_CAP + self.payload.len());
-    encode_parts(out, self.call_id, self.state, &self.payload);
+    let mut head = [0; FRAME_HEAD_CAP];
+    let len = encode_head(&mut head, self.call_id, self.state, self.payload.len());
+    out.reserve(len + self.payload.len());
+    out.extend_from_slice(&head[..len]);
+    out.extend_from_slice(&self.payload);
   }
 
   /// Encodes the frame into a new buffer.
   #[must_use]
   pub fn into_vec(self) -> Vec<u8> {
-    let cap = frame_len(self.call_id, self.payload.len());
-    let mut out = Vec::with_capacity(cap);
+    let mut out = Vec::new();
     self.encode_into(&mut out);
     out
   }
 }
 
-/// Appends one frame's wire encoding to `out`.
-pub(crate) fn encode_parts(out: &mut Vec<u8>, call_id: u32, state: State, payload: &[u8]) {
-  put_uvarint(out, u64::from(call_id));
-  out.push(state.as_u8());
-  put_uvarint(out, payload.len() as u64);
+/// Encodes the header once, then selects inline or heap storage by actual length.
+pub(crate) fn frame_buf(call_id: u32, state: State, payload: &[u8]) -> LocalBuf {
+  const { assert!(LocalBuf::INLINE_CAP >= FRAME_HEAD_CAP) };
+  let mut buf = [0; LocalBuf::INLINE_CAP];
+  let pos = encode_head(&mut buf, call_id, state, payload.len());
+  let len = pos + payload.len();
+  if len <= buf.len() {
+    buf[pos..len].copy_from_slice(payload);
+    return LocalBuf::copy_from_slice(&buf[..len]);
+  }
+  let mut out = Vec::with_capacity(len);
+  out.extend_from_slice(&buf[..pos]);
   out.extend_from_slice(payload);
+  LocalBuf::from_vec(out)
 }
 
-/// Writes one frame's wire encoding into `out`, returning the byte count.
-///
-/// `out` must hold at least [`frame_len`] bytes for the same inputs.
-pub(crate) fn encode_parts_into(
-  out: &mut [u8],
-  call_id: u32,
-  state: State,
-  payload: &[u8],
-) -> usize {
+#[inline]
+fn encode_head(out: &mut [u8], call_id: u32, state: State, payload_len: usize) -> usize {
   let mut pos = put_uvarint_into(out, u64::from(call_id));
   out[pos] = state.as_u8();
   pos += 1;
-  pos += put_uvarint_into(&mut out[pos..], payload.len() as u64);
-  out[pos..pos + payload.len()].copy_from_slice(payload);
-  pos + payload.len()
-}
-
-/// Exact wire length of one frame.
-#[inline]
-pub(crate) const fn frame_len(call_id: u32, payload_len: usize) -> usize {
-  varint_len(call_id as u64) + 1 + varint_len(payload_len as u64) + payload_len
-}
-
-/// Capacity of a new frame buffer holding `payload_len` payload bytes.
-#[inline]
-pub(crate) const fn frame_cap(payload_len: usize) -> usize {
-  FRAME_HEAD_CAP + payload_len
+  pos + put_uvarint_into(&mut out[pos..], payload_len as u64)
 }
 
 /// One zero-copy response frame borrowed from a read buffer.
@@ -177,31 +168,9 @@ pub fn decode_frame_li(raw: &[u8]) -> Result<Vec<FrameRef<'_>>, FrameErr> {
   FrameReader::new(raw).collect()
 }
 
-/// Number of bytes the LEB128 encoding of `val` occupies.
+/// Writes one compact LEB128 value into the frame header.
 #[inline]
-const fn varint_len(mut val: u64) -> usize {
-  let mut len = 1;
-  while val >= 0x80 {
-    val >>= 7;
-    len += 1;
-  }
-  len
-}
-
-/// Appends the compact LEB128 encoding of `val`.
-#[inline]
-pub(crate) fn put_uvarint(out: &mut Vec<u8>, mut val: u64) {
-  while val >= 0x80 {
-    out.push((val as u8 & 0x7f) | 0x80);
-    val >>= 7;
-  }
-  out.push(val as u8);
-}
-
-/// Writes the compact LEB128 encoding of `val` into `out`, returning the byte
-/// count. `out` must hold at least [`varint_len`] bytes.
-#[inline]
-pub(crate) fn put_uvarint_into(out: &mut [u8], mut val: u64) -> usize {
+fn put_uvarint_into(out: &mut [u8], mut val: u64) -> usize {
   let mut pos = 0;
   while val >= 0x80 {
     out[pos] = (val as u8 & 0x7f) | 0x80;

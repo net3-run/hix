@@ -173,7 +173,7 @@ describe('a nonempty todo list', () => {
     expect(challenge.headers.get('content-type')).toBe(
       'application/octet-stream'
     )
-    const ch = CHALLENGE_D(new Uint8Array(await challenge.arrayBuffer()))
+    const ch = CHALLENGE_D(await challenge.bytes())
     expect(ch[0]).toHaveLength(16)
     expect(ch[1]).toBe(350)
     expect(ch[2]).toBe(350)

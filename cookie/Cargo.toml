@@ -1,6 +1,6 @@
 [package]
 name = "hix_cookie"
-version = "0.1.0"
+version = "0.1.1"
 readme = "README.md"
 description = "Device cookie middleware and DeviceId extractor for hix: fixed-width base64url identity with embedded issue day"
 
@@ -31,7 +31,7 @@ itoa = "1"
 thiserror = "2.0.21"
 
 [dependencies.hix]
-version = "0.1.0"
+version = "0.1.1"
 path = "../core"
 
 [dependencies.hio_exec]

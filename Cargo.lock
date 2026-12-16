@@ -373,7 +373,7 @@ dependencies = [
 
 [[package]]
 name = "higen"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "clap_args",
  "hio",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "hix"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "hio",
  "hio_buf",
@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "hix_captcha"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "captcha_verify",
  "hio",
@@ -878,7 +878,7 @@ dependencies = [
 
 [[package]]
 name = "hix_cookie"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fastrand",
  "hio",

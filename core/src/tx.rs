@@ -17,7 +17,7 @@ use log::{Level, log_enabled};
 use crate::{
   ctx::Ctx,
   error::{ApiErr, Result as ApiResult},
-  frame::{encode_parts, encode_parts_into, frame_cap, frame_len},
+  frame::frame_buf,
   log_fmt::{
     ArgBuf, CallLogRec, CallOutcome, FuncMeta, LogArg, StreamFrameRec, emit_call, emit_stream_frame,
   },
@@ -32,21 +32,6 @@ thread_local! {
   static ENC_BUF: RefCell<icode::Buffer> = RefCell::new(Buffer::new());
 }
 
-/// Largest frame that fits in [`LocalBuf`]'s inline storage.
-const SMALL_FRAME_CAP: usize = LocalBuf::INLINE_CAP;
-
-/// Encodes one frame into a [`LocalBuf`], allocating only past the inline size.
-fn frame_buf(call_id: u32, state: State, payload: &[u8]) -> LocalBuf {
-  if frame_len(call_id, payload.len()) <= SMALL_FRAME_CAP {
-    let mut buf = [0u8; SMALL_FRAME_CAP];
-    let len = encode_parts_into(&mut buf, call_id, state, payload);
-    return LocalBuf::copy_from_slice(&buf[..len]);
-  }
-  let mut out = Vec::with_capacity(frame_cap(payload.len()));
-  encode_parts(&mut out, call_id, state, payload);
-  LocalBuf::from_vec(out)
-}
-
 /// State shared by every call of one batch.
 pub(crate) struct BatchShared {
   /// Response stream sender.
@@ -55,8 +40,6 @@ pub(crate) struct BatchShared {
   ctx: Rc<Ctx>,
   /// Write-head calls still running.
   pending_head_cnt: Cell<usize>,
-  /// Whether the head was already released.
-  released: Cell<bool>,
 }
 
 impl BatchShared {
@@ -66,7 +49,6 @@ impl BatchShared {
       tx,
       ctx,
       pending_head_cnt: Cell::new(pending_head_cnt),
-      released: Cell::new(false),
     }
   }
 
@@ -75,19 +57,9 @@ impl BatchShared {
   /// This path is synchronous so it also runs from `Drop`: a panicking or
   /// cancelled call cannot leave the counter above zero and deadlock the head.
   fn account_head(&self) {
-    if self.released.get() {
-      return;
-    }
-    let left = self.pending_head_cnt.get().saturating_sub(1);
+    let left = self.pending_head_cnt.get() - 1;
     self.pending_head_cnt.set(left);
-    if left == 0 {
-      self.release();
-    }
-  }
-
-  /// Releases the head barrier when all write-head calls complete.
-  fn release(&self) {
-    if self.released.replace(true) {
+    if left != 0 {
       return;
     }
     for (name, val) in self.ctx.take_header_li() {
@@ -97,12 +69,6 @@ impl BatchShared {
       self.tx.set_status(status);
     }
     let _ = self.tx.release_head();
-  }
-
-  /// Resolves once the HTTP response stream receiver is dropped.
-  #[inline]
-  pub(crate) fn closed(&self) -> impl Future<Output = ()> + '_ {
-    self.tx.closed()
   }
 }
 
@@ -130,12 +96,8 @@ pub(crate) struct CallLogMeta {
 struct CallState {
   /// Call id written into every frame.
   call_id: u32,
-  /// Whether the call may append response headers.
-  head: bool,
-  /// Whether this call already left the head barrier.
-  accounted: Cell<bool>,
-  /// Whether a terminal frame already closed the call.
-  closed: Cell<bool>,
+  /// Set only while this call owes one release to the write-head barrier.
+  head_pending: Cell<bool>,
   /// Batch state shared with the sibling calls.
   shared: Rc<BatchShared>,
   /// Logging configuration and function metadata.
@@ -157,13 +119,6 @@ struct CallState {
 }
 
 impl CallState {
-  /// Leaves the write-head barrier once.
-  fn leave_head(&self) {
-    if self.head && !self.accounted.replace(true) {
-      self.shared.account_head();
-    }
-  }
-
   /// Accumulates queued payload bytes.
   #[inline]
   fn add_resp_byte(&self, len: usize) {
@@ -188,12 +143,6 @@ impl CallState {
   }
 }
 
-impl Drop for CallState {
-  fn drop(&mut self) {
-    self.leave_head();
-  }
-}
-
 /// Sender of the response frames of one call.
 #[derive(Clone)]
 pub struct FrameTx {
@@ -209,9 +158,7 @@ impl FrameTx {
     Self {
       call: Rc::new(CallState {
         call_id,
-        head,
-        accounted: Cell::new(false),
-        closed: Cell::new(false),
+        head_pending: Cell::new(head),
         shared,
         log,
         start,
@@ -274,10 +221,18 @@ impl FrameTx {
     *self.call.err_detail.borrow_mut() = Some(text);
   }
 
+  /// Resolves once the HTTP response stream receiver is dropped.
+  #[inline]
+  pub(crate) fn closed(&self) -> impl Future<Output = ()> + '_ {
+    self.call.shared.tx.closed()
+  }
+
   /// Releases the write-head barrier even if no frame was sent yet.
   #[inline]
   pub(crate) fn leave_head(&self) {
-    self.call.leave_head();
+    if self.call.head_pending.replace(false) {
+      self.call.shared.account_head();
+    }
   }
 
   /// Emits the terminal call log using recorded telemetry or an explicit override.
@@ -420,15 +375,14 @@ impl FrameTx {
 
   /// Marks a terminal frame and returns a guard that rolls back on cancel.
   fn begin(&self, state: State) -> Option<BeginGuard<'_>> {
-    if self.call.closed.get() {
+    if self.call.terminal.get().is_some() {
       return None;
     }
-    let terminal = state.is_terminal();
-    if terminal {
-      self.call.closed.set(true);
+    let rollback = state.is_terminal().then(|| {
       self.call.terminal.set(Some(state));
-    }
-    Some(BeginGuard::new(&self.call, terminal))
+      self.call.as_ref()
+    });
+    Some(BeginGuard(rollback))
   }
 
   /// Increments and returns the 1-based stream item sequence number.
@@ -545,12 +499,12 @@ impl FrameTx {
   /// Enqueues one encoded frame, leaving the head barrier on backpressure.
   async fn enqueue(&self, buf: LocalBuf) -> Result<(), StreamClosed> {
     let shared = &self.call.shared;
-    let buf = if self.call.head && !shared.released.get() {
+    let buf = if self.call.head_pending.get() {
       match shared.tx.try_send(buf) {
         Ok(()) => return Ok(()),
         Err(ChunkSendErr::Closed) => return Err(StreamClosed),
         Err(ChunkSendErr::Full(buf)) => {
-          self.call.leave_head();
+          self.leave_head();
           buf
         }
       }
@@ -602,33 +556,19 @@ impl<T: Encode> StreamTx<T> {
 
 /// Restores terminal call state if a terminal frame send is cancelled before
 /// enqueueing.
-struct BeginGuard<'a> {
-  call: &'a CallState,
-  terminal: bool,
-  active: bool,
-}
+struct BeginGuard<'a>(Option<&'a CallState>);
 
-impl<'a> BeginGuard<'a> {
-  #[inline]
-  const fn new(call: &'a CallState, terminal: bool) -> Self {
-    Self {
-      call,
-      terminal,
-      active: terminal,
-    }
-  }
-
+impl BeginGuard<'_> {
   #[inline]
   fn commit(mut self) {
-    self.active = false;
+    self.0 = None;
   }
 }
 
 impl Drop for BeginGuard<'_> {
   fn drop(&mut self) {
-    if self.active && self.terminal {
-      self.call.closed.set(false);
-      self.call.terminal.set(None);
+    if let Some(call) = self.0 {
+      call.terminal.set(None);
     }
   }
 }
@@ -697,7 +637,7 @@ mod tests {
         }
         spawn_local(async move {
           yield_now().await;
-          // `BeginGuard` rolled back `closed`, so `Timeout` is still sent.
+          // `BeginGuard` rolled back `terminal`, so `Timeout` is still sent.
           log_tx
             .send_status(State::Timeout)
             .await
