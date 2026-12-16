@@ -1,7 +1,8 @@
 [package]
 name = "hix"
-version = "0.2.0"
-readme = "README.md"
+version = "0.2.1"
+readme = "i18n/zh/README.md"
+include = ["/src/**", "/examples/**", "/tests/**", "/i18n/zh/README.md"]
 description = "Thread-local icode RPC kernel for hio: batched PUT calls, out-of-order streaming frames, write-head barriers and per-request extractor caching"
 keywords = ["rpc", "icode", "streaming", "batch", "thread-local"]
 categories = ["network-programming", "web-programming::http-server"]

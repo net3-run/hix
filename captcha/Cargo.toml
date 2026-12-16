@@ -1,7 +1,8 @@
 [package]
 name = "hix_captcha"
-version = "0.2.0"
-readme = "README.md"
+version = "0.2.1"
+readme = "i18n/zh/README.md"
+include = ["/src/**", "/examples/**", "/tests/**", "/i18n/zh/README.md"]
 description = "Binary captcha proof extraction and click verification for hix RPC"
 
 [package.edition]
@@ -30,7 +31,7 @@ captcha_verify = { version = "0.2.2", features = ["icode"], optional = true }
 icode = { version = "0.1.2", optional = true }
 
 [dependencies.hix]
-version = "0.2.0"
+version = "0.2.1"
 path = "../core"
 
 [dependencies.hio_http_base]

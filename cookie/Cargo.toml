@@ -1,7 +1,8 @@
 [package]
 name = "hix_cookie"
-version = "0.2.0"
-readme = "README.md"
+version = "0.2.1"
+readme = "i18n/zh/README.md"
+include = ["/src/**", "/examples/**", "/tests/**", "/i18n/zh/README.md"]
 description = "Device cookie middleware and DeviceId extractor for hix: fixed-width base64url identity with embedded issue day"
 
 [package.edition]
@@ -33,7 +34,7 @@ thiserror = "2.0.21"
 xtld = "0.1.6"
 
 [dependencies.hix]
-version = "0.2.0"
+version = "0.2.1"
 path = "../core"
 
 [dependencies.hio_exec]

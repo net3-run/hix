@@ -26,5 +26,5 @@ workspace = true
 
 [dependencies]
 hio_test_http = { path = "../../../hio/test/test_http" }
-hix = { version = "0.2.0", path = "../../core" }
+hix = { version = "0.2.1", path = "../../core" }
 icode = "0.1.2"

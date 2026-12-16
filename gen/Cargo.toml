@@ -1,7 +1,8 @@
 [package]
 name = "higen"
-version = "0.2.0"
-readme = "README.md"
+version = "0.2.1"
+readme = "i18n/zh/README.md"
+include = ["/src/**", "/examples/**", "/tests/**", "/i18n/zh/README.md"]
 description = "Zero-macro Rust API scanner and generator: stable RPC function ids, server dispatchers and icode browser codecs"
 keywords = ["codegen", "rpc", "icode", "typescript", "syn"]
 categories = ["development-tools::build-utils", "web-programming"]
