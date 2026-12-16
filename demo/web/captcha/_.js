@@ -1,27 +1,8 @@
 // Interactive click-captcha modal with an injected challenge loader.
 
-import {
-  arr,
-  bytes,
-  enu,
-  struct,
-  u8,
-  u16,
-  vec
-} from '@i18n.site/icode/decode.js'
-import {
-  arr as arrE,
-  tuple,
-  u8 as u8E,
-  u16 as u16E,
-  vec as vecE
-} from '@i18n.site/icode/encode.js'
+import { challengeDecode, clickEncode } from './codec.js'
 
-const TIP_D = /*#__PURE__*/ struct([enu(2), bytes]),
-  ROUND_D = /*#__PURE__*/ struct([struct([u8]), u8, bytes, vec(TIP_D), bytes]),
-  CHALLENGE_D = /*#__PURE__*/ struct([arr(u8, 16), u16, u16, vec(ROUND_D)]),
-  CLICK_E = /*#__PURE__*/ tuple([arrE(u8E, 16), vecE(tuple([u16E, u16E]))]),
-  TEXT_DEC = /*#__PURE__*/ new TextDecoder(),
+const TEXT_DEC = /*#__PURE__*/ new TextDecoder(),
   clamp = (val, lo, hi) => (val < lo ? lo : val > hi ? hi : val),
   elNew = (tag, css) => {
     const el = document.createElement(tag)
@@ -162,11 +143,7 @@ export default (captchaLoad) => (challenge, signal, submit) => {
         }
       },
       challengeApply = (raw) => {
-        const decoded = CHALLENGE_D(raw)
-        seed = decoded[0]
-        width = decoded[1]
-        height = decoded[2]
-        round_li = decoded[3]
+        ;[seed, width, height, round_li] = challengeDecode(raw)
         click_all_li = []
         click_round_li = []
         stage.style.aspectRatio = width + '/' + height
@@ -224,7 +201,7 @@ export default (captchaLoad) => (challenge, signal, submit) => {
       title.textContent = '校验中…'
       let keep_busy = false
       try {
-        const res = await submit(CLICK_E([seed, click_all_li]))
+        const res = await submit(clickEncode([seed, click_all_li]))
         if (done) return
         if (res?.constructor === Uint8Array) {
           keep_busy = true

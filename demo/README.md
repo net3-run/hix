@@ -26,7 +26,8 @@ src/api/todo.rs    演示特性的异步接口与模型
 src/main.rs        服务入口、路由自动挂载与中间件配置
 src/gen/           生成的 Func 枚举、路由分发器与 mount/mount_with 入口
 web/net.js         通过 netSet(NET_FETCH, ...) 统计 PUT 次数，并提供验证码加载函数
-web/captcha.js     点选弹窗，使用注入的函数加载挑战、提交和重试
+web/captcha/_.js   自定义点选弹窗，演示注入取题和提交函数
+web/captcha/codec.js  页面与端到端测试共用的题目解码和答案编码
 web/app.js         通过 captchaSet(SOLVE, ...) 注册弹窗，绑定页面交互和状态渲染
 web/ui/hix/        WebC 安装的二进制 RPC 客户端
 web/ui/Todo.hix/   higen 生成的 api.js 与 api.d.ts

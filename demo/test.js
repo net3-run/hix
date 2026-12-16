@@ -20,22 +20,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { caught, serverUrl, stopServer } from '../test/runtime.js'
-import {
-  arr,
-  bytes,
-  enu,
-  struct,
-  u8,
-  u16,
-  vec
-} from '@i18n.site/icode/decode.js'
-import {
-  arr as arrE,
-  tuple,
-  u8 as u8E,
-  u16 as u16E,
-  vec as vecE
-} from '@i18n.site/icode/encode.js'
+import { challengeDecode, clickEncode } from './web/captcha/codec.js'
 import {
   SOLVE,
   captchaSet,
@@ -49,11 +34,7 @@ import {
 } from './web/ui/hix/_.js'
 
 const HERE = import.meta.dirname,
-  BIN = join(HERE, 'target', 'debug', 'hix_demo'),
-  TIP_D = struct([enu(2), bytes]),
-  ROUND_D = struct([struct([u8]), u8, bytes, vec(TIP_D), bytes]),
-  CHALLENGE_D = struct([arr(u8, 16), u16, u16, vec(ROUND_D)]),
-  CLICK_E = tuple([arrE(u8E, 16), vecE(tuple([u16E, u16E]))])
+  BIN = join(HERE, 'target', 'debug', 'hix_demo')
 
 let tmp = null,
   proc = null,
@@ -173,7 +154,7 @@ describe('a nonempty todo list', () => {
     expect(challenge.headers.get('content-type')).toBe(
       'application/octet-stream'
     )
-    const ch = CHALLENGE_D(await challenge.bytes())
+    const ch = challengeDecode(await challenge.bytes())
     expect(ch[0]).toHaveLength(16)
     expect(ch[1]).toBe(350)
     expect(ch[2]).toBe(350)
@@ -182,7 +163,7 @@ describe('a nonempty todo list', () => {
     // An unset solver falls back to a PUT with no extensions returning State::Captcha.
     const err = await caught(api.clear())
     expect(statusOf(err)[ERR_STATE]).toBe(STATE_CAPTCHA)
-    const retry_ch = CHALLENGE_D(statusOf(err)[ERR_PAYLOAD])
+    const retry_ch = challengeDecode(statusOf(err)[ERR_PAYLOAD])
     expect(retry_ch[0]).toHaveLength(16)
     expect(retry_ch[3]).toHaveLength(2)
 
@@ -193,9 +174,9 @@ describe('a nonempty todo list', () => {
     // Submitting wrong coordinates returns a fresh decodable Challenge in-place.
     let in_place_ch = null
     captchaSet(SOLVE, async (_ch, _signal, submit) => {
-      const res = await submit(CLICK_E([ch[0], [[0, 0]]]))
+      const res = await submit(clickEncode([ch[0], [[0, 0]]]))
       expect(res).toBeInstanceOf(Uint8Array)
-      in_place_ch = CHALLENGE_D(res)
+      in_place_ch = challengeDecode(res)
     })
     expect((await caught(api.clear())).name).toBe('AbortError')
     expect(in_place_ch[0]).toHaveLength(16)

@@ -4,8 +4,8 @@
 // `src/api/todo.rs`; nothing here mutates `globalThis.fetch` or encodes by hand.
 
 import { SOLVE, captchaSet, REQ_SIGNAL } from './ui/hix/_.js'
-import captchaSolve from './captcha.js'
-import { captchaLoad, putCnt, putOn } from './net.js'
+import captchaSolve from './captcha/_.js'
+import { captchaLoad, putWatch } from './net.js'
 import {
   TODO_DONE,
   TODO_ERR_EMPTY_TITLE,
@@ -39,10 +39,11 @@ const $ = (id) => document.getElementById(id),
       : '(空)'
   }
 
-let ac = null
+let ac = null,
+  put_cnt = 0
 
-putOn((cnt) => {
-  $('put').textContent = String(cnt)
+putWatch(() => {
+  $('put').textContent = String(++put_cnt)
 })
 captchaSet(SOLVE, captchaSolve(captchaLoad))
 
@@ -112,11 +113,11 @@ $('abort').onclick = () => ac?.abort()
 
 // Three calls in one synchronous turn coalesce into a single PUT.
 $('batch').onclick = async () => {
-  const before = putCnt(),
+  const before = put_cnt,
     three = await Promise.all([list(), list(), list()])
   log(
     'batch: 3 次 list，新增 PUT ' +
-      (putCnt() - before) +
+      (put_cnt - before) +
       ' 个，行数 ' +
       three.map((x) => x.length)
   )
