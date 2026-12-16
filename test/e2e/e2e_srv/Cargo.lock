@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "hix"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -511,7 +511,7 @@ dependencies = [
 
 [[package]]
 name = "hix_captcha"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "captcha_verify",
  "hio_http_base",
@@ -522,7 +522,7 @@ dependencies = [
 
 [[package]]
 name = "hix_cookie"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fastrand",
  "hio_exec",
