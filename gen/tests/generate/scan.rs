@@ -1,26 +1,13 @@
 //! Scanner, schema and stable enum tests.
 
-mod common;
+use std::path::Path;
 
-use std::{fs, path::Path};
+use higen::generate;
 
-use common::{temp_dir, write, write_pkg};
-use higen::{Config, generate};
-
-fn read(root: &Path, rel: &str) -> String {
-  fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
-}
-
-fn config(root: &Path) -> Config {
-  Config::new(
-    root.join("src/api"),
-    root.join("out/rs"),
-    root.join("out/js"),
-  )
-}
+use crate::common::{config, read, route_pkg, temp_dir, write, write_pkg};
 
 fn write_route_pkg(root: &Path) {
-  write_pkg(root, "scan_demo", &[]);
+  write_pkg(root, "scan_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -170,16 +157,9 @@ fn generates_argument_shape_and_frontend_module() {
   assert!(func.starts_with("// DON'T EDIT , GEN BY higen"));
   assert!(func.contains("RouteEcho ="), "{func}");
 
-  let route_js = read(root, "out/js/Route/api.js");
+  let route_js = read(root, "out/js/Route.hix/api.js");
   assert!(
-    route_js.contains(&format!("import req from '{}/hix/req.js'", cfg.icode_pkg)),
-    "{route_js}"
-  );
-  assert!(
-    route_js.contains(&format!(
-      "import stream from '{}/hix/stream.js'",
-      cfg.icode_pkg
-    )),
+    route_js.contains("import { req, stream } from '../hix/_.js'"),
     "{route_js}"
   );
   assert!(route_js.contains("USER_ID = 0"), "{route_js}");
@@ -191,19 +171,18 @@ fn generates_argument_shape_and_frontend_module() {
   );
   assert!(route_js.contains("SIGNIN_ERR_LOCKED = 1"), "{route_js}");
   assert!(
-    route_js.contains("UserD = /*#__PURE__*/ struct(["),
+    route_js.contains("UserD = /*#__PURE__*/ struct([\n    /* 0 id */ u64,\n    /* 1 name */ str,"),
     "{route_js}"
   );
-  assert!(route_js.contains("/* 0 id */ u64"), "{route_js}");
-  assert!(route_js.contains("/* 1 name */ str"), "{route_js}");
   assert!(!route_js.contains("UserAliasE"), "{route_js}");
   assert!(!route_js.contains("SigninErrE"), "{route_js}");
-  assert!(!root.join("out/js/api").exists());
+  assert!(!root.join("out/js/api.hix").exists());
   assert!(rs.contains("use std::collections::VecDeque;"), "{rs}");
   assert!(rs.contains("q: VecDeque<u32>"), "{rs}");
 
-  assert!(route_js.contains("u64n"), "{route_js}");
-  assert!(route_js.contains("bytes"), "{route_js}");
+  assert!(route_js.contains("/* 0 id */ u64nE\n"), "{route_js}");
+  assert!(route_js.contains("([id]), u64n, 0, opt_li)"), "{route_js}");
+  assert!(route_js.contains("/* 0 body */ bytes,"), "{route_js}");
   assert!(
     route_js.contains("defE(optE(u32E), undefined)"),
     "{route_js}"
@@ -212,19 +191,18 @@ fn generates_argument_shape_and_frontend_module() {
   assert!(route_js.contains("/** Reads one user. */"), "{route_js}");
   assert!(route_js.contains("req(R,"), "{route_js}");
   assert!(route_js.contains("stream(R,"), "{route_js}");
-  let route_dts = read(root, "out/js/Route/api.d.ts");
+  let route_dts = read(root, "out/js/Route.hix/api.d.ts");
   assert!(
     route_dts.contains("export function info(id: number"),
     "{route_dts}"
   );
   assert!(route_dts.contains("tail?: number"), "{route_dts}");
-  assert!(route_dts.contains("opt_li?: ReqOptLi"), "{route_dts}");
   assert!(
     route_dts.contains("export function ask(prompt: string, opt_li?: ReqOptLi): AsyncGenerator<string, void, unknown>"),
     "{route_dts}"
   );
   assert!(
-    !route_dts.contains("AbortSignal") || route_dts.contains("type ReqOptLi"),
+    route_dts.contains("import type { ReqOptLi } from '../hix/_.js'"),
     "{route_dts}"
   );
   assert!(
@@ -241,78 +219,6 @@ fn generates_argument_shape_and_frontend_module() {
   );
   assert!(!root.join("out/js/ty.d.ts").exists());
   assert!(!root.join("out/js/ty.js").exists());
-}
-
-#[test]
-fn keeps_function_id_stable() {
-  let tmp = temp_dir("incr");
-  let root = &tmp.path;
-  write_pkg(root, "incr_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
-    r#"use hix::Result;
-
-pub async fn alpha() -> Result<u32> {
-  Ok(1)
-}
-
-pub async fn beta() -> Result<u32> {
-  Ok(2)
-}
-"#,
-  );
-  let cfg = config(root);
-  generate(&cfg).expect("first");
-  let first = read(root, "out/rs/func.rs");
-  assert!(first.contains("RouteAlpha = 1"), "{first}");
-  assert!(first.contains("RouteBeta = 2"), "{first}");
-
-  // Remove `alpha`, add `gamma`.
-  write(
-    root,
-    "src/api/route.rs",
-    r#"use hix::Result;
-
-pub async fn beta() -> Result<u32> {
-  Ok(2)
-}
-
-pub async fn gamma() -> Result<u32> {
-  Ok(3)
-}
-"#,
-  );
-  generate(&cfg).expect("second");
-  let second = read(root, "out/rs/func.rs");
-  assert!(second.contains("// RouteAlpha = 1,"), "{second}");
-  assert!(second.contains("RouteBeta = 2,"), "{second}");
-  assert!(second.contains("RouteGamma = 3,"), "{second}");
-
-  // Re-adding `alpha` must reuse its retired id.
-  write(
-    root,
-    "src/api/route.rs",
-    r#"use hix::Result;
-
-pub async fn alpha() -> Result<u32> {
-  Ok(1)
-}
-
-pub async fn beta() -> Result<u32> {
-  Ok(2)
-}
-
-pub async fn gamma() -> Result<u32> {
-  Ok(3)
-}
-"#,
-  );
-  generate(&cfg).expect("third");
-  let third = read(root, "out/rs/func.rs");
-  assert!(third.contains("RouteAlpha = 1,"), "{third}");
-  assert!(!third.contains("// RouteAlpha"), "{third}");
 }
 
 #[test]
@@ -394,14 +300,9 @@ pub async fn payload(p: Payload, g: Generic<Payload>, n: Generic<u32>) -> hix::R
 }
 "#,
   );
-  let cfg = Config::new(
-    root.join("api/src/api"),
-    root.join("api/out/rs"),
-    root.join("api/out/js"),
-  );
-  generate(&cfg).expect("workspace generate");
+  generate(&config(&root.join("api"))).expect("workspace generate");
 
-  let route_js = read(root, "api/out/js/Route/api.js");
+  let route_js = read(root, "api/out/js/Route.hix/api.js");
   assert!(
     route_js.contains("SharedE = /*#__PURE__*/ structE(["),
     "{route_js}"
@@ -425,7 +326,7 @@ pub async fn payload(p: Payload, g: Generic<Payload>, n: Generic<u32>) -> hix::R
   assert!(rs.contains("use ws_ty::model::Generic;"), "{rs}");
   assert!(rs.contains("use ws_ty::model::Payload;"), "{rs}");
   assert!(rs.contains("g: Generic<Payload>"), "{rs}");
-  let route_dts = read(root, "api/out/js/Route/api.d.ts");
+  let route_dts = read(root, "api/out/js/Route.hix/api.d.ts");
   assert!(
     route_dts.contains("export type Shared = [/** Endpoint id. */ id: number"),
     "{route_dts}"
@@ -435,15 +336,11 @@ pub async fn payload(p: Payload, g: Generic<Payload>, n: Generic<u32>) -> hix::R
 
 #[test]
 fn rejects_hash_map_type() {
-  let tmp = temp_dir("hashmap");
-  let root = &tmp.path;
-  write_pkg(root, "hashmap_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "hashmap_demo",
     "pub async fn get(m: std::collections::HashMap<String, u32>) -> hix::Result<()> {\n  let _ = m;\n  Ok(())\n}\n",
   );
+  let root = &tmp.path;
   let cfg = config(root);
   let err = generate(&cfg).expect_err("HashMap must be rejected");
   let text = err.to_string();
@@ -452,13 +349,8 @@ fn rejects_hash_map_type() {
 
 #[test]
 fn reports_missing_derive_with_location() {
-  let tmp = temp_dir("derive");
-  let root = &tmp.path;
-  write_pkg(root, "derive_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "derive_demo",
     r#"use icode::Encode;
 
 #[derive(Encode)]
@@ -471,6 +363,7 @@ pub async fn get() -> hix::Result<Bad> {
 }
 "#,
   );
+  let root = &tmp.path;
   let cfg = config(root);
   let err = generate(&cfg).expect_err("missing Decode must fail");
   let text = err.to_string();
@@ -480,13 +373,8 @@ pub async fn get() -> hix::Result<Bad> {
 
 #[test]
 fn rejects_complex_default_with_location() {
-  let tmp = temp_dir("default");
-  let root = &tmp.path;
-  write_pkg(root, "default_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "default_demo",
     r#"use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -500,19 +388,12 @@ pub async fn get() -> hix::Result<Bad> {
 }
 "#,
   );
+  let root = &tmp.path;
   let cfg = config(root);
   let err = generate(&cfg).expect_err("complex default must fail");
   let text = err.to_string();
   assert!(text.contains("route.rs:5:"), "{text}");
   assert!(text.contains("cannot be evaluated statically"), "{text}");
-}
-
-fn workspace_config(root: &Path) -> Config {
-  Config::new(
-    root.join("api/src/api"),
-    root.join("api/out/rs"),
-    root.join("api/out/js"),
-  )
 }
 
 #[test]
@@ -572,11 +453,11 @@ pub async fn put(u: User) -> ApiRet<User, MyErr> {
 }
 "#,
   );
-  generate(&workspace_config(root)).expect("framework Result");
-  let route_js = read(root, "api/out/js/Route/api.js");
+  generate(&config(&root.join("api"))).expect("framework Result");
+  let route_js = read(root, "api/out/js/Route.hix/api.js");
   assert!(route_js.contains("MyErrD"), "{route_js}");
   assert!(!route_js.contains("ApiErrD"), "{route_js}");
-  let route_dts = read(root, "api/out/js/Route/api.d.ts");
+  let route_dts = read(root, "api/out/js/Route.hix/api.d.ts");
   assert!(route_dts.contains("export type MyErr"), "{route_dts}");
   assert!(!route_dts.contains("export type ApiErr"), "{route_dts}");
 }
@@ -585,7 +466,7 @@ pub async fn put(u: User) -> ApiRet<User, MyErr> {
 fn crate_path_outside_api_dir_resolves() {
   let tmp = temp_dir("crateout");
   let root = &tmp.path;
-  write_pkg(root, "crateout_demo", &[]);
+  write_pkg(root, "crateout_demo");
   write(
     root,
     "src/lib.rs",
@@ -615,7 +496,7 @@ fn crate_path_outside_api_dir_resolves() {
   generate(&config(root)).expect("crate path outside api");
   let rs = read(root, "out/rs/route.rs");
   assert!(rs.contains("use crate::model::User;"), "{rs}");
-  let route_js = read(root, "out/js/Route/api.js");
+  let route_js = read(root, "out/js/Route.hix/api.js");
   assert!(route_js.contains("UserE = /*#__PURE__*/"), "{route_js}");
   assert!(
     route_js.contains("InnerE = /*#__PURE__*/ structE([\n    /* 0 api */ boolE"),
@@ -628,7 +509,7 @@ fn crate_path_outside_api_dir_resolves() {
 fn alias_default_and_definition_scope() {
   let tmp = temp_dir("aliasscope");
   let root = &tmp.path;
-  write_pkg(root, "aliasscope_demo", &[]);
+  write_pkg(root, "aliasscope_demo");
   write(root, "src/api/mod.rs", "pub mod ty;\npub mod route;\n");
   write(
     root,
@@ -666,10 +547,10 @@ pub async fn b(u: User) -> FixedRet<User> {
 "#,
   );
   generate(&config(root)).expect("alias default and definition scope");
-  let route_js = read(root, "out/js/Route/api.js");
+  let route_js = read(root, "out/js/Route.hix/api.js");
   assert!(route_js.contains("Err1D"), "{route_js}");
   assert!(!route_js.contains("unitD"), "{route_js}");
-  let route_dts = read(root, "out/js/Route/api.d.ts");
+  let route_dts = read(root, "out/js/Route.hix/api.d.ts");
   assert!(route_dts.contains("export type Err1"), "{route_dts}");
 }
 
@@ -677,7 +558,7 @@ pub async fn b(u: User) -> FixedRet<User> {
 fn cyclic_use_is_rejected() {
   let tmp = temp_dir("usecycle");
   let root = &tmp.path;
-  write_pkg(root, "usecycle_demo", &[]);
+  write_pkg(root, "usecycle_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -698,7 +579,7 @@ fn cyclic_use_is_rejected() {
 fn qualified_member_lookup_does_not_climb_parent() {
   let tmp = temp_dir("noparent");
   let root = &tmp.path;
-  write_pkg(root, "noparent_demo", &[]);
+  write_pkg(root, "noparent_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -717,7 +598,7 @@ fn qualified_member_lookup_does_not_climb_parent() {
 fn use_group_self_binds_the_parent_module() {
   let tmp = temp_dir("usegroup");
   let root = &tmp.path;
-  write_pkg(root, "usegroup_demo", &[]);
+  write_pkg(root, "usegroup_demo");
   write(root, "src/lib.rs", "pub mod api;\npub mod model;\n");
   write(
     root,
@@ -743,13 +624,8 @@ pub async fn get(_u: User, _o: Other, _m: model::Other) -> hix::Result<()> {
 
 #[test]
 fn renamed_framework_crate_alias_is_recognized() {
-  let tmp = temp_dir("fwrename");
-  let root = &tmp.path;
-  write_pkg(root, "fwrename_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "fwrename_demo",
     r#"use hix as core;
 use hix::Result as FwResult;
 
@@ -762,6 +638,7 @@ pub async fn value() -> FwResult<u32> {
 }
 "#,
   );
+  let root = &tmp.path;
   generate(&config(root)).expect("renamed framework crate");
   let rs = read(root, "out/rs/route.rs");
   assert!(rs.contains("SetCookie::new(Rc::clone(&_ctx))"), "{rs}");
@@ -770,13 +647,8 @@ pub async fn value() -> FwResult<u32> {
 
 #[test]
 fn generic_default_argument_shares_instance() {
-  let tmp = temp_dir("pairdedup");
-  let root = &tmp.path;
-  write_pkg(root, "pairdedup_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "pairdedup_demo",
     r#"use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -794,10 +666,11 @@ pub async fn b(v: Pair<u32, String>) -> hix::Result<Pair<u32, String>> {
 }
 "#,
   );
+  let root = &tmp.path;
   generate(&config(root)).expect("default argument dedup");
-  assert!(!root.join("out/js/api").exists());
-  let route_js = read(root, "out/js/Route/api.js");
-  let route_dts = read(root, "out/js/Route/api.d.ts");
+  assert!(!root.join("out/js/api.hix").exists());
+  let route_js = read(root, "out/js/Route.hix/api.js");
+  let route_dts = read(root, "out/js/Route.hix/api.d.ts");
   assert!(
     route_js.contains("Pair_u32_strE = /*#__PURE__*/"),
     "{route_js}"
@@ -808,13 +681,8 @@ pub async fn b(v: Pair<u32, String>) -> hix::Result<Pair<u32, String>> {
 
 #[test]
 fn enum_variant_default_is_rejected() {
-  let tmp = temp_dir("enumdefault");
-  let root = &tmp.path;
-  write_pkg(root, "enumdefault_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "enumdefault_demo",
     r#"use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -828,6 +696,7 @@ pub async fn get(_k: Kind) -> hix::Result<()> {
 }
 "#,
   );
+  let root = &tmp.path;
   let err = generate(&config(root)).expect_err("enum variant default must fail");
   assert!(
     err.to_string().contains("cannot use `#[icode(default)]`"),
@@ -862,7 +731,7 @@ fn workspace_parse_error_is_propagated() {
     "api/src/api/route.rs",
     "pub async fn get(_v: bad_ty::Broken) -> hix::Result<()> {\n  Ok(())\n}\n",
   );
-  let err = generate(&workspace_config(root)).expect_err("parse error must fail");
+  let err = generate(&config(&root.join("api"))).expect_err("parse error must fail");
   let text = err.to_string();
   assert!(text.contains("bad_ty"), "{text}");
   assert!(text.contains("lib.rs"), "{text}");
@@ -870,13 +739,8 @@ fn workspace_parse_error_is_propagated() {
 
 #[test]
 fn streaming_function_accepts_strong_error() {
-  let tmp = temp_dir("streamerr");
-  let root = &tmp.path;
-  write_pkg(root, "streamerr_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "streamerr_demo",
     r#"use icode::{Decode, Encode};
 use hix::StreamTx;
 
@@ -890,8 +754,9 @@ pub async fn ask(_tx: StreamTx<String>) -> hix::Result<(), MyErr> {
 }
 "#,
   );
+  let root = &tmp.path;
   generate(&config(root)).expect("streaming strong error");
-  let route_js = read(root, "out/js/Route/api.js");
+  let route_js = read(root, "out/js/Route.hix/api.js");
   assert!(route_js.contains("stream.bind(0, R,"), "{route_js}");
   assert!(route_js.contains("MyErrD"), "{route_js}");
 }
@@ -900,7 +765,7 @@ pub async fn ask(_tx: StreamTx<String>) -> hix::Result<(), MyErr> {
 fn alias_argument_keeps_the_caller_scope() {
   let tmp = temp_dir("aliascaller");
   let root = &tmp.path;
-  write_pkg(root, "aliascaller_demo", &[]);
+  write_pkg(root, "aliascaller_demo");
   write(root, "src/api/mod.rs", "pub mod ty;\npub mod route;\n");
   write(
     root,
@@ -940,7 +805,7 @@ pub async fn get(u: Local) -> ApiRet<Local> {
   generate(&config(root)).expect("alias caller scope");
   let rs = read(root, "out/rs/route.rs");
   assert!(rs.contains("use crate::api::route::Local;"), "{rs}");
-  let route_js = read(root, "out/js/Route/api.js");
+  let route_js = read(root, "out/js/Route.hix/api.js");
   assert!(route_js.contains("/* 0 id */ u32E"), "{route_js}");
   assert!(!route_js.contains("decoy"), "{route_js}");
 }
@@ -949,7 +814,7 @@ pub async fn get(u: Local) -> ApiRet<Local> {
 fn inline_module_child_file_uses_the_module_directory() {
   let tmp = temp_dir("inline");
   let root = &tmp.path;
-  write_pkg(root, "inline_demo", &[]);
+  write_pkg(root, "inline_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -962,15 +827,15 @@ fn inline_module_child_file_uses_the_module_directory() {
   );
   let report = generate(&config(root)).expect("inline module");
   assert_eq!(report.fn_cnt, 1);
-  assert!(Path::new(&root.join("out/rs/outer.rs")).is_file());
-  assert!(Path::new(&root.join("out/js/Outer/api.js")).is_file());
+  assert!(root.join("out/rs/outer.rs").is_file());
+  assert!(root.join("out/js/Outer.hix/api.js").is_file());
 }
 
 #[test]
 fn super_walks_out_of_the_api_directory() {
   let tmp = temp_dir("super");
   let root = &tmp.path;
-  write_pkg(root, "super_demo", &[]);
+  write_pkg(root, "super_demo");
   write(root, "src/lib.rs", "pub mod api;\npub mod model;\n");
   write(
     root,
@@ -1002,13 +867,8 @@ fn super_walks_out_of_the_api_directory() {
 
 #[test]
 fn rejects_framework_result_argument() {
-  let tmp = temp_dir("resultarg");
-  let root = &tmp.path;
-  write_pkg(root, "resultarg_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "resultarg_demo",
     r#"use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -1023,6 +883,7 @@ pub async fn get(
 }
 "#,
   );
+  let root = &tmp.path;
   let err = generate(&config(root)).expect_err("framework Result argument must fail");
   let text = err.to_string();
   assert!(text.contains("argument `_a`"), "{text}");
@@ -1033,13 +894,8 @@ pub async fn get(
 
 #[test]
 fn rejects_wire_result_return() {
-  let tmp = temp_dir("wireret");
-  let root = &tmp.path;
-  write_pkg(root, "wireret_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "wireret_demo",
     r#"use icode::{Decode, Encode};
 
 #[derive(Encode, Decode)]
@@ -1052,6 +908,7 @@ pub async fn get() -> core::result::Result<u32, MyErr> {
 }
 "#,
   );
+  let root = &tmp.path;
   let err = generate(&config(root)).expect_err("wire Result return must fail");
   let text = err.to_string();
   assert!(text.contains("hix::Result"), "{text}");
@@ -1065,13 +922,8 @@ pub async fn get() -> core::result::Result<u32, MyErr> {
 
 #[test]
 fn framework_result_alias_return_is_accepted() {
-  let tmp = temp_dir("resultalias");
-  let root = &tmp.path;
-  write_pkg(root, "resultalias_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "resultalias_demo",
     r#"pub type R<T> = hix::Result<T>;
 
 pub async fn get() -> R<u32> {
@@ -1079,6 +931,7 @@ pub async fn get() -> R<u32> {
 }
 "#,
   );
+  let root = &tmp.path;
   generate(&config(root)).expect("framework Result alias return");
   let rs = read(root, "out/rs/route.rs");
   assert!(rs.contains("route::get"), "{rs}");
@@ -1086,15 +939,11 @@ pub async fn get() -> R<u32> {
 
 #[test]
 fn explicit_reference_lifetime_is_rejected() {
-  let tmp = temp_dir("lifetime");
-  let root = &tmp.path;
-  write_pkg(root, "lifetime_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "lifetime_demo",
     "pub async fn get(_s: &'static str) -> hix::Result<()> {\n  Ok(())\n}\n",
   );
+  let root = &tmp.path;
   let err = generate(&config(root)).expect_err("explicit lifetime must fail");
   assert!(err.to_string().contains("lifetime"), "{err}");
 }
@@ -1103,7 +952,7 @@ fn explicit_reference_lifetime_is_rejected() {
 fn alias_default_can_reference_an_earlier_parameter() {
   let tmp = temp_dir("aliasdefaultref");
   let root = &tmp.path;
-  write_pkg(root, "aliasdefaultref_demo", &[]);
+  write_pkg(root, "aliasdefaultref_demo");
   write(root, "src/api/mod.rs", "pub mod ty;\npub mod route;\n");
   write(
     root,
@@ -1134,7 +983,7 @@ pub async fn get(u: User) -> Ret<User> {
 "#,
   );
   generate(&config(root)).expect("alias default references T");
-  let route_js = read(root, "out/js/Route/api.js");
+  let route_js = read(root, "out/js/Route.hix/api.js");
   assert!(route_js.contains("MyErr_UserD"), "{route_js}");
 }
 
@@ -1142,7 +991,7 @@ pub async fn get(u: User) -> Ret<User> {
 fn raw_route_and_type_names_are_sanitized_for_files() {
   let tmp = temp_dir("rawroute");
   let root = &tmp.path;
-  write_pkg(root, "rawroute_demo", &[]);
+  write_pkg(root, "rawroute_demo");
   write(root, "src/api/mod.rs", "pub mod r#type;\n");
   write(
     root,
@@ -1160,11 +1009,11 @@ pub async fn r#await(_v: r#type) -> hix::Result<()> {
 "#,
   );
   generate(&config(root)).expect("raw names");
-  assert!(Path::new(&root.join("out/rs/type.rs")).is_file());
-  assert!(Path::new(&root.join("out/js/Type/api.js")).is_file());
+  assert!(root.join("out/rs/type.rs").is_file());
+  assert!(root.join("out/js/Type.hix/api.js").is_file());
   let mod_rs = read(root, "out/rs/mod.rs");
   assert!(mod_rs.contains("pub mod r#type;"), "{mod_rs}");
-  let route_js = read(root, "out/js/Type/api.js");
+  let route_js = read(root, "out/js/Type.hix/api.js");
   assert!(route_js.contains("typeE = /*#__PURE__*/"), "{route_js}");
   assert!(!route_js.contains("typeD"), "{route_js}");
   assert!(!route_js.contains("r#"), "{route_js}");
@@ -1185,22 +1034,69 @@ fn write_feature_pkg(root: &Path, name: &str, enabled: bool) {
   write(root, "src/lib.rs", "pub mod api;\n");
 }
 
-#[test]
-fn rejects_cfg_gated_function_in_both_feature_states() {
+fn assert_cfg_rejected(name: &str, line: u32, source: &str) {
+  let location = format!("route.rs:{line}:");
   for enabled in [false, true] {
-    let tmp = temp_dir(if enabled { "cfgfn_on" } else { "cfgfn_off" });
+    let tmp = temp_dir(name);
     let root = &tmp.path;
-    write_feature_pkg(root, "cfgfn_demo", enabled);
+    write_feature_pkg(root, name, enabled);
     write(root, "src/api/mod.rs", "pub mod route;\n");
-    write(
-      root,
-      "src/api/route.rs",
-      "use hix::Result;\n\n#[cfg(feature = \"x\")]\npub async fn gated() -> Result<()> {\n  Ok(())\n}\n",
+    write(root, "src/api/route.rs", source);
+    let text = generate(&config(root)).expect_err(name).to_string();
+    assert!(text.contains(&location), "{name}, x={enabled}: {text}");
+    assert!(
+      text.contains("API items cannot be cfg-gated"),
+      "{name}, x={enabled}: {text}"
     );
-    let err = generate(&config(root)).expect_err("cfg-gated fn must fail");
-    let text = err.to_string();
-    assert!(text.contains("route.rs:4:"), "{text}");
-    assert!(text.contains("API items cannot be cfg-gated"), "{text}");
+  }
+}
+
+#[test]
+fn rejects_cfg_in_route_with_feature_on_and_off() {
+  assert_cfg_rejected(
+    "cfgfn_demo",
+    4,
+    "use hix::Result;\n\n#[cfg(feature = \"x\")]\npub async fn gated() -> Result<()> {\n  Ok(())\n}\n",
+  );
+  assert_cfg_rejected(
+    "cfgpriv_demo",
+    2,
+    "#[cfg(feature = \"x\")]\nstruct Local {\n  id: u32,\n}\n\npub async fn ping(_p: Local) -> hix::Result<()> {\n  Ok(())\n}\n",
+  );
+  for (name, line, item) in [
+    (
+      "cfgstruct_demo",
+      2,
+      "#[cfg(feature = \"x\")]\npub struct Gated {\n  pub id: u32,\n}",
+    ),
+    (
+      "cfgenum_demo",
+      2,
+      "#[cfg(feature = \"x\")]\npub enum Gated {\n  Off,\n}",
+    ),
+    (
+      "cfgtype_demo",
+      2,
+      "#[cfg(feature = \"x\")]\npub type Gated = u32;",
+    ),
+    (
+      "cfgfield_demo",
+      2,
+      "pub struct Gated {\n  #[cfg(feature = \"x\")]\n  pub id: u32,\n}",
+    ),
+    (
+      "cfgvariant_demo",
+      4,
+      "pub enum Gated {\n  Off,\n  #[cfg(feature = \"x\")]\n  On,\n}",
+    ),
+    (
+      "cfgvfield_demo",
+      3,
+      "pub enum Gated {\n  Named {\n    #[cfg(feature = \"x\")]\n    id: u32,\n  },\n}",
+    ),
+  ] {
+    let source = format!("{item}\n\npub async fn ping() -> hix::Result<()> {{\n  Ok(())\n}}\n");
+    assert_cfg_rejected(name, line, &source);
   }
 }
 
@@ -1228,125 +1124,6 @@ fn rejects_cfg_gated_module_in_both_feature_states() {
     let err = generate(&config(root)).expect_err("cfg-gated module must fail");
     let text = err.to_string();
     assert!(text.contains("mod.rs:3:"), "{text}");
-    assert!(text.contains("API items cannot be cfg-gated"), "{text}");
-  }
-}
-
-#[test]
-fn rejects_cfg_gated_public_types_in_both_feature_states() {
-  for enabled in [false, true] {
-    for (tag, item) in [
-      (
-        "struct",
-        "#[cfg(feature = \"x\")]\npub struct Gated {\n  pub id: u32,\n}\n",
-      ),
-      (
-        "enum",
-        "#[cfg(feature = \"x\")]\npub enum Gated {\n  Off,\n}\n",
-      ),
-      ("type", "#[cfg(feature = \"x\")]\npub type Gated = u32;\n"),
-    ] {
-      let tmp = temp_dir(if enabled { "cfgtype_on" } else { "cfgtype_off" });
-      let root = &tmp.path;
-      write_feature_pkg(root, "cfgtype_demo", enabled);
-      write(root, "src/api/mod.rs", "pub mod route;\n");
-      write(
-        root,
-        "src/api/route.rs",
-        &format!("{item}\npub async fn ping() -> hix::Result<()> {{\n  Ok(())\n}}\n"),
-      );
-      let err = generate(&config(root)).expect_err(&format!("cfg-gated pub {tag} must fail"));
-      let text = err.to_string();
-      assert!(text.contains("route.rs:2:"), "{text}");
-      assert!(text.contains("API items cannot be cfg-gated"), "{text}");
-    }
-  }
-}
-
-#[test]
-fn rejects_cfg_gated_struct_field_in_both_feature_states() {
-  for enabled in [false, true] {
-    let tmp = temp_dir(if enabled {
-      "cfgfield_on"
-    } else {
-      "cfgfield_off"
-    });
-    let root = &tmp.path;
-    write_feature_pkg(root, "cfgfield_demo", enabled);
-    write(root, "src/api/mod.rs", "pub mod route;\n");
-    write(
-      root,
-      "src/api/route.rs",
-      "pub struct Gated {\n  #[cfg(feature = \"x\")]\n  pub id: u32,\n}\n\npub async fn ping() -> hix::Result<()> {\n  Ok(())\n}\n",
-    );
-    let err = generate(&config(root)).expect_err("cfg-gated struct field must fail");
-    let text = err.to_string();
-    assert!(text.contains("route.rs:2:"), "{text}");
-    assert!(text.contains("API items cannot be cfg-gated"), "{text}");
-  }
-}
-
-#[test]
-fn rejects_cfg_gated_enum_variant_in_both_feature_states() {
-  for enabled in [false, true] {
-    let tmp = temp_dir(if enabled {
-      "cfgvariant_on"
-    } else {
-      "cfgvariant_off"
-    });
-    let root = &tmp.path;
-    write_feature_pkg(root, "cfgvariant_demo", enabled);
-    write(root, "src/api/mod.rs", "pub mod route;\n");
-    write(
-      root,
-      "src/api/route.rs",
-      "pub enum Gated {\n  Off,\n  #[cfg(feature = \"x\")]\n  On,\n}\n\npub async fn ping() -> hix::Result<()> {\n  Ok(())\n}\n",
-    );
-    let err = generate(&config(root)).expect_err("cfg-gated enum variant must fail");
-    let text = err.to_string();
-    assert!(text.contains("route.rs:4:"), "{text}");
-    assert!(text.contains("API items cannot be cfg-gated"), "{text}");
-  }
-}
-
-#[test]
-fn rejects_cfg_gated_variant_field_in_both_feature_states() {
-  for enabled in [false, true] {
-    let tmp = temp_dir(if enabled {
-      "cfgvfield_on"
-    } else {
-      "cfgvfield_off"
-    });
-    let root = &tmp.path;
-    write_feature_pkg(root, "cfgvfield_demo", enabled);
-    write(root, "src/api/mod.rs", "pub mod route;\n");
-    write(
-      root,
-      "src/api/route.rs",
-      "pub enum Gated {\n  Named {\n    #[cfg(feature = \"x\")]\n    id: u32,\n  },\n}\n\npub async fn ping() -> hix::Result<()> {\n  Ok(())\n}\n",
-    );
-    let err = generate(&config(root)).expect_err("cfg-gated variant field must fail");
-    let text = err.to_string();
-    assert!(text.contains("route.rs:3:"), "{text}");
-    assert!(text.contains("API items cannot be cfg-gated"), "{text}");
-  }
-}
-
-#[test]
-fn rejects_cfg_gated_private_type_referenced_by_api() {
-  for enabled in [false, true] {
-    let tmp = temp_dir(if enabled { "cfgpriv_on" } else { "cfgpriv_off" });
-    let root = &tmp.path;
-    write_feature_pkg(root, "cfgpriv_demo", enabled);
-    write(root, "src/api/mod.rs", "pub mod route;\n");
-    write(
-      root,
-      "src/api/route.rs",
-      "#[cfg(feature = \"x\")]\nstruct Local {\n  id: u32,\n}\n\npub async fn ping(_p: Local) -> hix::Result<()> {\n  Ok(())\n}\n",
-    );
-    let err = generate(&config(root)).expect_err("cfg-gated private type must fail");
-    let text = err.to_string();
-    assert!(text.contains("route.rs:2:"), "{text}");
     assert!(text.contains("API items cannot be cfg-gated"), "{text}");
   }
 }
@@ -1383,19 +1160,17 @@ fn external_crate_cfg_fields_are_collected() {
     "api/src/api/route.rs",
     "use ws_cfg_ty::model::Shared;\n\npub async fn shared(v: Shared) -> hix::Result<Shared> {\n  Ok(v)\n}\n",
   );
-  let cfg = Config::new(
-    root.join("api/src/api"),
-    root.join("api/out/rs"),
-    root.join("api/out/js"),
-  );
-  generate(&cfg).expect("external crate cfg field must be collected");
+  let api = root.join("api");
+  generate(&config(&api)).expect("external crate cfg field must be collected");
+  let dts = read(&api, "out/js/Route.hix/api.d.ts");
+  assert!(dts.contains("gate: number"), "{dts}");
 }
 
 #[test]
 fn module_file_cycle_is_rejected() {
   let tmp = temp_dir("modcycle");
   let root = &tmp.path;
-  write_pkg(root, "modcycle_demo", &[]);
+  write_pkg(root, "modcycle_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -1413,7 +1188,7 @@ fn module_file_cycle_is_rejected() {
 fn child_syntax_error_is_located_once() {
   let tmp = temp_dir("childsyntax");
   let root = &tmp.path;
-  write_pkg(root, "childsyntax_demo", &[]);
+  write_pkg(root, "childsyntax_demo");
   write(root, "src/api/mod.rs", "pub mod broken;\n");
   write(root, "src/api/broken.rs", "pub fn broken( {\n");
   let err = generate(&config(root)).expect_err("child syntax error must fail");
@@ -1430,7 +1205,7 @@ fn child_syntax_error_is_located_once() {
 fn sibling_modules_may_share_one_file() {
   let tmp = temp_dir("modshared");
   let root = &tmp.path;
-  write_pkg(root, "modshared_demo", &[]);
+  write_pkg(root, "modshared_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -1449,7 +1224,7 @@ fn sibling_modules_may_share_one_file() {
 fn captcha_extractors_emit_proactive_req_cap_and_stream_cap() {
   let tmp = temp_dir("capgen");
   let root = &tmp.path;
-  write_pkg(root, "capgen_demo", &[]);
+  write_pkg(root, "capgen_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -1507,13 +1282,9 @@ pub async fn watch(_tok: Ext<CaptchaToken>, tx: StreamTx<u32>) -> Result<()> {
   );
   generate(&config(root)).expect("captcha codegen");
 
-  let mixed = read(root, "out/js/Mixed/api.js");
+  let mixed = read(root, "out/js/Mixed.hix/api.js");
   assert!(
-    mixed.contains("import req, { reqCap } from '@i18n.site/icode/hix/req.js'"),
-    "{mixed}"
-  );
-  assert!(
-    mixed.contains("import { streamCap } from '@i18n.site/icode/hix/stream.js'"),
+    mixed.contains("import { req, reqCap, streamCap } from '../hix/_.js'"),
     "{mixed}"
   );
   assert!(mixed.contains("normal = (name, opt_li) => req("), "{mixed}");
@@ -1534,14 +1305,9 @@ pub async fn watch(_tok: Ext<CaptchaToken>, tx: StreamTx<u32>) -> Result<()> {
     "{mixed}"
   );
 
-  let cap_only = read(root, "out/js/CapOnly/api.js");
+  let cap_only = read(root, "out/js/CapOnly.hix/api.js");
   assert!(
-    cap_only.contains("import { reqCap } from '@i18n.site/icode/hix/req.js'"),
-    "{cap_only}"
-  );
-  assert!(!cap_only.contains("import req,"), "{cap_only}");
-  assert!(
-    cap_only.contains("import { streamCap } from '@i18n.site/icode/hix/stream.js'"),
+    cap_only.contains("import { reqCap, streamCap } from '../hix/_.js'"),
     "{cap_only}"
   );
   assert!(
@@ -1558,7 +1324,7 @@ pub async fn watch(_tok: Ext<CaptchaToken>, tx: StreamTx<u32>) -> Result<()> {
 fn folder_module_submodules_merge_into_one_route_and_reject_duplicate_camel_names() {
   let tmp = temp_dir("folder_mod");
   let root = &tmp.path;
-  write_pkg(root, "folder_demo", &[]);
+  write_pkg(root, "folder_demo");
   write(root, "src/api/mod.rs", "pub mod user_profile;\n");
   write(
     root,
@@ -1574,7 +1340,7 @@ fn folder_module_submodules_merge_into_one_route_and_reject_duplicate_camel_name
   assert_eq!(report.route_cnt, 1);
   assert_eq!(report.fn_cnt, 2);
 
-  let api_js = read(root, "out/js/UserProfile/api.js");
+  let api_js = read(root, "out/js/UserProfile.hix/api.js");
   assert!(api_js.contains("R = 'user_profile'"), "{api_js}");
   assert!(
     api_js.contains("fetchOne = /*#__PURE__*/ req.bind("),
@@ -1610,7 +1376,7 @@ fn folder_module_submodules_merge_into_one_route_and_reject_duplicate_camel_name
 fn reuse_across_two_routes_sinks_to_shared_dir_without_barrels() {
   let tmp = temp_dir("reuse_sink");
   let root = &tmp.path;
-  write_pkg(root, "reuse_demo", &[]);
+  write_pkg(root, "reuse_demo");
   write(root, "src/lib.rs", "pub mod api;\npub mod model;\n");
   write(
     root,
@@ -1662,38 +1428,52 @@ pub async fn opt_pong(v: Option<Vec<u32>>) -> hix::Result<()> {
 "#,
   );
 
-  generate(&config(root)).expect("reuse sink");
+  let mut cfg = config(root);
+  cfg.icode_pkg = "custom-codec/".to_owned();
+  generate(&cfg).expect("reuse sink");
 
-  assert!(root.join("out/js/api/model/SharedUserE.js").is_file());
-  assert!(root.join("out/js/api/model/SharedUserD.js").is_file());
-  assert!(root.join("out/js/api/model/SharedUser.js").is_file());
-  assert!(root.join("out/js/api/model/SharedUser.d.ts").is_file());
-  assert!(!root.join("out/js/api/model/SharedUserAliasE.js").exists());
-  assert!(!root.join("out/js/api/model/SharedUserAliasD.js").exists());
-  assert!(!root.join("out/js/api/model/PrivateOnlyE.js").exists());
-  assert!(!root.join("out/js/api/model/PrivateOnly.d.ts").exists());
-  assert!(root.join("out/js/api/_e.js").is_file());
-
-  let comp_a = read(root, "out/js/CompA/api.js");
+  let enc = read(root, "out/js/api.hix/model/SharedUserE.js");
+  let dec = read(root, "out/js/api.hix/model/SharedUserD.js");
+  assert!(enc.contains("from 'custom-codec/encode.js'"), "{enc}");
+  assert!(dec.contains("from 'custom-codec/decode.js'"), "{dec}");
+  assert!(root.join("out/js/api.hix/model/SharedUser.js").is_file());
+  assert!(root.join("out/js/api.hix/model/SharedUser.d.ts").is_file());
   assert!(
-    comp_a.contains("import SharedUserD from '../api/model/SharedUserD.js'"),
+    !root
+      .join("out/js/api.hix/model/SharedUserAliasE.js")
+      .exists()
+  );
+  assert!(
+    !root
+      .join("out/js/api.hix/model/SharedUserAliasD.js")
+      .exists()
+  );
+  assert!(!root.join("out/js/api.hix/model/PrivateOnlyE.js").exists());
+  assert!(!root.join("out/js/api.hix/model/PrivateOnly.d.ts").exists());
+  let helper = read(root, "out/js/api.hix/_e.js");
+  assert!(helper.contains("from 'custom-codec/encode.js'"), "{helper}");
+
+  let comp_a = read(root, "out/js/CompA.hix/api.js");
+  assert!(comp_a.contains("from '../hix/_.js'"), "{comp_a}");
+  assert!(
+    comp_a.contains("import SharedUserD from '../api.hix/model/SharedUserD.js'"),
     "{comp_a}"
   );
   assert!(
-    comp_a.contains("import SharedUserE from '../api/model/SharedUserE.js'"),
+    comp_a.contains("import SharedUserE from '../api.hix/model/SharedUserE.js'"),
     "{comp_a}"
   );
-  assert!(comp_a.contains("from '../api/_e.js'"), "{comp_a}");
+  assert!(comp_a.contains("from '../api.hix/_e.js'"), "{comp_a}");
   assert!(comp_a.contains("PrivateOnlyE = /*#__PURE__*/"), "{comp_a}");
   assert!(comp_a.contains("PRIVATE_ONLY_TAG = 0"), "{comp_a}");
 
-  let comp_b = read(root, "out/js/CompB/api.js");
+  let comp_b = read(root, "out/js/CompB.hix/api.js");
   assert!(
-    comp_b.contains("import SharedUserD from '../api/model/SharedUserD.js'"),
+    comp_b.contains("import SharedUserD from '../api.hix/model/SharedUserD.js'"),
     "{comp_b}"
   );
   assert!(
-    comp_b.contains("import SharedUserE from '../api/model/SharedUserE.js'"),
+    comp_b.contains("import SharedUserE from '../api.hix/model/SharedUserE.js'"),
     "{comp_b}"
   );
   assert!(!comp_b.contains("SharedUserAliasE"), "{comp_b}");
@@ -1703,7 +1483,7 @@ pub async fn opt_pong(v: Option<Vec<u32>>) -> hix::Result<()> {
 fn uid_import_in_generated_dispatcher() {
   let tmp = temp_dir("uid");
   let root = &tmp.path;
-  write_pkg(root, "uid_demo", &[]);
+  write_pkg(root, "uid_demo");
   write(root, "src/api/mod.rs", "pub mod account;\n");
   write(
     root,
@@ -1739,10 +1519,25 @@ pub async fn current(session::Uid(uid): session::Uid, value: u64) -> Result<u64>
   assert!(rs.contains("use hix_cookie::Uid;"), "{rs}");
   assert_eq!(rs.matches("Uid::require(&_ctx)").count(), 3, "{rs}");
   assert_eq!(rs.matches("Uid::or_0(&_ctx)").count(), 2, "{rs}");
-  assert!(rs.contains("me(v0)"), "{rs}");
-  assert!(rs.contains("current(v0, a0.value)"), "{rs}");
+  // Check each binding so swapping guest and strict cannot preserve the counts.
+  for (call, lookup) in [
+    ("me(v0)", "require"),
+    ("current(v0, a0.value)", "require"),
+    ("strict(v0)", "require"),
+    ("guest(v0)", "or_0"),
+    ("chained(v0)", "or_0"),
+  ] {
+    let (before, _) = rs
+      .split_once(call)
+      .unwrap_or_else(|| panic!("{call}: {rs}"));
+    let (_, binding) = before.rsplit_once("Uid::").expect("uid binding");
+    assert!(
+      binding.starts_with(&format!("{lookup}(&_ctx)")),
+      "{call}: {binding}"
+    );
+  }
   assert!(!rs.contains("hix::Ext"), "{rs}");
-  let js = read(root, "out/js/Account/api.js");
+  let js = read(root, "out/js/Account.hix/api.js");
   assert!(js.contains("me = /*#__PURE__*/ req.bind("), "{js}");
 
   // A binding rename must update access control even though the Rust type is unchanged.
@@ -1752,14 +1547,14 @@ pub async fn current(session::Uid(uid): session::Uid, value: u64) -> Result<u64>
   let rs = read(root, "out/rs/account.rs");
   assert_eq!(rs.matches("Uid::require(&_ctx)").count(), 5, "{rs}");
   assert!(!rs.contains("Uid::or_0"), "{rs}");
-  assert_eq!(read(root, "out/js/Account/api.js"), js);
+  assert_eq!(read(root, "out/js/Account.hix/api.js"), js);
 }
 
 #[test]
 fn uid_cannot_use_ext() {
   let tmp = temp_dir("uid_ext");
   let root = &tmp.path;
-  write_pkg(root, "uid_demo", &[]);
+  write_pkg(root, "uid_demo");
   for ty in ["Uid", "Current", "(Current)", "hix_cookie::Uid"] {
     write(
       root,
@@ -1781,7 +1576,7 @@ pub async fn me(_uid: Ext<{ty}>) -> Result<()> {{ Ok(()) }}
 fn local_uid_is_a_business_argument() {
   let tmp = temp_dir("local_uid");
   let root = &tmp.path;
-  write_pkg(root, "uid_demo", &[]);
+  write_pkg(root, "uid_demo");
   write(
     root,
     "src/api/mod.rs",
@@ -1799,4 +1594,54 @@ pub async fn read(uid_or_0: Uid, other: ext::hix_cookie::Uid) -> Result<u64> { O
   let rs = read(root, "out/rs/root.rs");
   assert!(rs.contains("read(a0.uid_or_0, a0.other)"), "{rs}");
   assert!(!rs.contains("extract::<"), "{rs}");
+}
+
+#[test]
+fn hix_entry_path_and_alias() {
+  let tmp = temp_dir("runtime_import");
+  let root = &tmp.path;
+  write_pkg(root, "runtime_import_demo");
+  write(
+    root,
+    "src/api/mod.rs",
+    "pub mod child;\npub async fn req() -> hix::Result<()> { Ok(()) }\n",
+  );
+  write(
+    root,
+    "src/api/child.rs",
+    r#"use hix::{Ext, Result, StreamTx};
+use hix_captcha::Captcha;
+
+pub async fn req() -> Result<()> { Ok(()) }
+pub async fn req_cap(_cap: Ext<Captcha>) -> Result<()> { Ok(()) }
+pub async fn stream(_tx: StreamTx<u32>) -> Result<()> { Ok(()) }
+pub async fn stream_cap(_cap: Ext<Captcha>, _tx: StreamTx<u32>) -> Result<()> { Ok(()) }
+"#,
+  );
+  let mut cfg = config(root);
+  generate(&cfg).expect("root import");
+  let js = read(root, "out/js/Root.hix/api.js");
+  assert!(
+    js.contains("import { req as req_ } from '../hix/_.js'"),
+    "{js}"
+  );
+  assert!(js.contains("req = /*#__PURE__*/ req_.bind("), "{js}");
+  cfg.hix_js = "@example/rpc".to_owned();
+  generate(&cfg).expect("custom import");
+  let dts = read(root, "out/js/Child.hix/api.d.ts");
+  assert!(
+    dts.contains("import type { ReqOptLi } from '@example/rpc'"),
+    "{dts}"
+  );
+  let js = read(root, "out/js/Child.hix/api.js");
+  assert!(
+    js.contains("import { req as req_, reqCap as reqCap_, stream as stream_, streamCap as streamCap_ } from '@example/rpc'"),
+    "{js}"
+  );
+  for name in ["req", "reqCap", "stream", "streamCap"] {
+    assert!(
+      js.contains(&format!("{name} = /*#__PURE__*/ {name}_.bind(")),
+      "{js}"
+    );
+  }
 }

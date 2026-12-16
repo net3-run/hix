@@ -209,16 +209,22 @@ impl<H: RpcHandler + 'static> RpcService<H> {
       });
       return frame_response(state);
     }
-    let ctx = Rc::new(Ctx::from_srv(srv));
+    let CallLi {
+      id_li,
+      func_li,
+      arg_li,
+      extra_li,
+    } = call_li;
+    let ctx = Rc::new(Ctx::from_srv(srv, extra_li));
     // Resolve every write-head flag once, so the count and the spawned tasks
     // cannot disagree about a handler that is not a pure function. A small
     // batch keeps the flags in one stack word instead of a heap vector.
-    let call_cnt = call_li.func_li.len();
+    let call_cnt = func_li.len();
     let mut head_mask = 0u64;
     let mut head_li = Vec::new();
     let mut pending_head_cnt = 0usize;
     if call_cnt <= HEAD_MASK_CAP {
-      for (idx, &func_id) in call_li.func_li.iter().enumerate() {
+      for (idx, &func_id) in func_li.iter().enumerate() {
         if self.handler.writes_head(func_id) {
           head_mask |= 1u64 << idx;
           pending_head_cnt += 1;
@@ -226,7 +232,7 @@ impl<H: RpcHandler + 'static> RpcService<H> {
       }
     } else {
       head_li.reserve(call_cnt);
-      for &func_id in &call_li.func_li {
+      for &func_id in &func_li {
         let head = self.handler.writes_head(func_id);
         head_li.push(head);
         pending_head_cnt += usize::from(head);
@@ -235,11 +241,6 @@ impl<H: RpcHandler + 'static> RpcService<H> {
     let deferred = pending_head_cnt > 0;
     let (tx, body) = StreamBody::channel(FRAME_CHAN_CAP);
     let shared = Rc::new(BatchShared::new(tx, Rc::clone(&ctx), pending_head_cnt));
-    let CallLi {
-      id_li,
-      func_li,
-      arg_li,
-    } = call_li;
     let cfg = self.cfg;
     for (idx, ((call_id, func_id), arg)) in id_li.into_iter().zip(func_li).zip(arg_li).enumerate() {
       let head = if call_cnt <= HEAD_MASK_CAP {

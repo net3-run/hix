@@ -3,10 +3,13 @@
 use std::rc::Rc;
 
 use hio_srv::Router;
-use hio_test_http::run_once;
-use hix::{Ctx, FrameTx, Result, RpcHandler, RpcService, State};
+use hio_test_http::{Resp, request, run_once};
+use hix::{CallExtra, CallLi, Ctx, ExtraKind, FrameTx, Result, RpcHandler, RpcService, State};
 use hix_captcha::CaptchaToken;
-use hix_test::{rpc_req, sole_frame};
+use hix_test::{assert_unary, rpc_req, sole_frame};
+
+const PARSE: u32 = 3;
+const REQUIRE: u32 = 5;
 
 /// Business error of the captcha-required call.
 #[derive(Debug, icode::Encode)]
@@ -34,17 +37,15 @@ impl RpcHandler for Api {
 
   async fn call(&self, ctx: Rc<Ctx>, func_id: u32, _call_id: u32, _arg: Vec<u8>, tx: FrameTx) {
     match func_id {
-      3 => match ctx.extract::<CaptchaToken>().await {
+      PARSE => match ctx.extract::<CaptchaToken>().await {
         Ok(token) => {
-          let _ = tx
-            .ok(&token.0.as_deref().unwrap_or_default().to_vec())
-            .await;
+          let _ = tx.ok((*token).as_ref().unwrap_or_default()).await;
         }
         Err(err) => {
           let _ = tx.send_state(err.0, err.1).await;
         }
       },
-      5 => match need_captcha(&ctx).await {
+      REQUIRE => match need_captcha(&ctx).await {
         Ok(()) => {
           let _ = tx.ok(&"captcha ok").await;
         }
@@ -59,57 +60,52 @@ impl RpcHandler for Api {
   }
 }
 
+fn captcha_req(func: u32, captcha_answer: Option<Vec<u8>>) -> Vec<u8> {
+  // An opaque extension must not be mistaken for an answer, even when first.
+  let mut extra_li = vec![CallExtra {
+    kind: u8::MAX,
+    data: vec![42],
+  }];
+  if let Some(data) = captcha_answer {
+    extra_li.push(CallExtra::new(ExtraKind::CaptchaAnswer, data));
+  }
+  let body = icode::encode(&CallLi {
+    id_li: vec![1],
+    func_li: vec![func],
+    arg_li: vec![Vec::new()],
+    extra_li,
+  });
+  request("PUT", "/rpc", "x", &[], &body)
+}
+
+fn token_request(func: u32, captcha_answer: Option<Vec<u8>>) -> Resp {
+  let app = Router::new().put("/rpc", RpcService::new(Api));
+  run_once(app, &captcha_req(func, captcha_answer))
+}
+
 #[test]
 fn captcha_token_parsing() {
-  // Canonical unpadded base64url of `hello`.
-  let resp = run_once(
-    Router::new().put("/rpc", RpcService::new(Api)),
-    &rpc_req("x", &[("c", "aGVsbG8")], &[3]),
-  );
-  assert_eq!(resp.status, 200);
-  let frame = sole_frame(&resp);
-  assert_eq!(frame.state, State::Ok);
-  assert_eq!(
-    icode::decode::<Vec<u8>>(frame.payload).expect("bytes"),
-    b"hello"
-  );
-
-  // Padding, foreign characters and an empty value are rejected.
-  for bad in ["aGVsbG8=", "!!!!", "a", ""] {
-    let resp = run_once(
-      Router::new().put("/rpc", RpcService::new(Api)),
-      &rpc_req("x", &[("c", bad)], &[3]),
+  for answer in [Some(vec![0, 0x80, 0xff, 13, 10]), None] {
+    let resp = token_request(PARSE, answer.clone());
+    let frame = sole_frame(&resp);
+    assert_eq!(frame.call_id, 1);
+    assert_eq!(frame.state, State::Ok);
+    assert_eq!(
+      icode::decode::<Vec<u8>>(frame.payload).expect("bytes"),
+      answer.unwrap_or_default()
     );
-    assert_eq!(sole_frame(&resp).state, State::ArgsInvalid, "value {bad}");
   }
-
-  // The absent case still extracts, as an empty token.
-  let resp = run_once(
-    Router::new().put("/rpc", RpcService::new(Api)),
-    &rpc_req("x", &[], &[3]),
-  );
-  let frame = sole_frame(&resp);
-  assert_eq!(frame.state, State::Ok);
-  assert!(
-    icode::decode::<Vec<u8>>(frame.payload)
-      .expect("bytes")
-      .is_empty()
-  );
+  let app = Router::new().put("/rpc", RpcService::new(Api));
+  let ignored = run_once(app, &rpc_req("x", &[("c", "ignored")], &[REQUIRE]));
+  assert_eq!(sole_frame(&ignored).state, State::Captcha);
 }
 
 #[test]
 fn captcha_require_forwards_status() {
   // `require()?` compiles and runs inside a `Result<_, BizErr>` function.
-  let resp = run_once(
-    Router::new().put("/rpc", RpcService::new(Api)),
-    &rpc_req("x", &[("c", "aGVsbG8")], &[5]),
-  );
-  assert_eq!(sole_frame(&resp).state, State::Ok);
-
-  let resp = run_once(
-    Router::new().put("/rpc", RpcService::new(Api)),
-    &rpc_req("x", &[], &[5]),
-  );
+  let resp = token_request(REQUIRE, Some(vec![0xff]));
+  assert_unary(&resp.body, &[(1, "captcha ok")]);
+  let resp = token_request(REQUIRE, None);
   assert_eq!(sole_frame(&resp).state, State::Captcha);
 }
 
@@ -119,13 +115,14 @@ mod verify_test {
   use std::rc::Rc;
 
   use captcha_verify::{Captcha as VerifyEngine, Challenge, Config, Salt, Seed, Store, target_li};
-  use hio_http_base::b64;
   use hio_srv::Router;
   use hio_test_http::{request, run_once};
   use hix::{Ctx, Ext, FrameTx, Result, RpcHandler, RpcService, State};
   use hix_captcha::{CAPTCHA_PATH, Captcha, CaptchaLayer};
-  use hix_test::{rpc_req, sole_frame};
+  use hix_test::{assert_unary, rpc_req, sole_frame};
   use ihash::{HashSet, HashSetExt};
+
+  use super::captcha_req;
 
   const TEST_SALT: Salt = [0x42u8; 32];
 
@@ -181,30 +178,27 @@ mod verify_test {
     let store = MemStore(Rc::new(RefCell::new(HashSet::new())));
     let layer = CaptchaLayer::new(VerifyEngine::new(store));
 
+    let app = || Router::new().put("/rpc", RpcService::new(GuardApi));
+
     // 1. POST /captcha returns 200 and a raw icode-encoded Challenge.
-    let app = Router::new()
-      .put("/rpc", RpcService::new(GuardApi))
-      .layer(layer.clone());
-    let create_resp = run_once(app, &request("POST", CAPTCHA_PATH, "x", &[], &[]));
+    let create_resp = run_once(
+      app().layer(layer.clone()),
+      &request("POST", CAPTCHA_PATH, "x", &[], &[]),
+    );
     assert_eq!(create_resp.status, 200);
     let ch: Challenge = icode::decode(&create_resp.body).expect("challenge");
     assert_eq!(ch.round_li.len(), 2);
 
-    // 2. Calling GuardApi without header `c` returns State::Captcha with a fresh Challenge.
-    let app = Router::new()
-      .put("/rpc", RpcService::new(GuardApi))
-      .layer(layer.clone());
-    let miss_resp = run_once(app, &rpc_req("rpc", &[], &[1]));
+    // 2. Calling GuardApi without an answer returns State::Captcha with a fresh Challenge.
+    let missing = rpc_req("rpc", &[], &[1]);
+    let miss_resp = run_once(app().layer(layer.clone()), &missing);
     let miss_frame = sole_frame(&miss_resp);
     assert_eq!(miss_frame.state, State::Captcha);
     let _: Challenge = icode::decode(miss_frame.payload).expect("fresh challenge");
 
     // 3. Submitting wrong clicks returns State::Captcha with a fresh Challenge.
-    let bad_tok = b64::encode(&icode::encode(&(ch.seed, vec![(0u16, 0u16)])));
-    let app = Router::new()
-      .put("/rpc", RpcService::new(GuardApi))
-      .layer(layer.clone());
-    let fail_resp = run_once(app, &rpc_req("rpc", &[("c", &bad_tok)], &[1]));
+    let bad_tok = icode::encode(&(ch.seed, vec![(0u16, 0u16)]));
+    let fail_resp = run_once(app().layer(layer.clone()), &captcha_req(1, Some(bad_tok)));
     let fail_frame = sole_frame(&fail_resp);
     assert_eq!(fail_frame.state, State::Captcha);
     let ch2: Challenge = icode::decode(fail_frame.payload).expect("retry challenge");
@@ -212,34 +206,21 @@ mod verify_test {
     // 4. Submitting valid clicks for the fresh challenge passes, and replay is rejected.
     let cfg = Config::default();
     let click_li: Vec<(u16, u16)> = target_li(&cfg, &TEST_SALT, &ch2.seed, cfg.round_cnt)
-      .unwrap()
+      .expect("challenge target")
       .into_iter()
       .map(|t| (t.cx, t.cy))
       .collect();
-    let ok_tok = b64::encode(&icode::encode(&(ch2.seed, click_li)));
+    let ok_tok = icode::encode(&(ch2.seed, click_li));
 
-    let app = Router::new()
-      .put("/rpc", RpcService::new(GuardApi))
-      .layer(layer.clone());
-    let ok_resp = run_once(app, &rpc_req("rpc", &[("c", &ok_tok)], &[1]));
-    let ok_frame = sole_frame(&ok_resp);
-    assert_eq!(ok_frame.state, State::Ok);
-    assert_eq!(
-      icode::decode::<String>(ok_frame.payload).expect("ok"),
-      "verified"
-    );
+    let valid = captcha_req(1, Some(ok_tok));
+    let ok_resp = run_once(app().layer(layer.clone()), &valid);
+    assert_unary(&ok_resp.body, &[(1, "verified")]);
 
-    let app = Router::new()
-      .put("/rpc", RpcService::new(GuardApi))
-      .layer(layer);
-    let replay_resp = run_once(app, &rpc_req("rpc", &[("c", &ok_tok)], &[1]));
+    let replay_resp = run_once(app().layer(layer), &valid);
     assert_eq!(sole_frame(&replay_resp).state, State::Captcha);
 
     // 5. An unmounted router receives State::Internal even after CaptchaLayer ran on this thread.
-    let unmounted = run_once(
-      Router::new().put("/rpc", RpcService::new(GuardApi)),
-      &rpc_req("rpc", &[], &[1]),
-    );
+    let unmounted = run_once(app(), &missing);
     assert_eq!(sole_frame(&unmounted).state, State::Internal);
   }
 }

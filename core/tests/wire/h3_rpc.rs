@@ -15,11 +15,14 @@ use hio_quic_dcid::DcidRoute;
 use hio_signal::ShutdownFlag;
 use hio_srv::{H3Cfg, MethodFilter, Router, Server, SrvCfg};
 use hio_udp::UdpSock;
-use hix::{CallLi, Ctx, FrameTx, RpcHandler, RpcService, SetCookie, State, decode_frame_li};
+use hix::{CallLi, Ctx, FrameTx, RpcHandler, RpcService, SetCookie, State};
+use hix_test::{assert_unary, encode_call};
 use rustls::{
   ClientConfig, RootCertStore, ServerConfig,
   pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer},
 };
+
+use super::assert_stream;
 
 /// Server name carried by the generated certificate.
 const SERVER_NAME: &str = "localhost";
@@ -54,12 +57,12 @@ fn tls_pair() -> (Arc<ClientConfig>, Arc<ServerConfig>) {
 }
 
 /// Request head helper for the HTTP/3 client.
-fn h3_head(method: &str, path: &str) -> RequestHead {
+fn h3_head() -> RequestHead {
   RequestHead {
-    method: LocalBuf::copy_from_slice(method.as_bytes()),
+    method: LocalBuf::from_static(b"PUT"),
     scheme: Some(LocalBuf::from_static(b"https")),
     authority: Some(LocalBuf::from_static(SERVER_NAME.as_bytes())),
-    path: Some(LocalBuf::copy_from_slice(path.as_bytes())),
+    path: Some(LocalBuf::from_static(b"/rpc")),
     field_li: Vec::new(),
     content_length: None,
   }
@@ -125,47 +128,29 @@ fn rpc_batch_stream_and_cookie_over_h3() {
       id_li: vec![3, 1, 2],
       func_li: vec![1, 1, 1],
       arg_li: vec![Vec::new(), Vec::new(), Vec::new()],
+      ..CallLi::default()
     };
     let resp = h3
-      .request(h3_head("PUT", "/rpc"), &icode::encode(&batch))
+      .request(h3_head(), &icode::encode(&batch))
       .await
       .expect("rpc batch");
-    let frame_li = decode_frame_li(&resp.body).expect("batch frames");
-    assert_eq!(frame_li.len(), 3);
-    assert!(frame_li.iter().all(|frame| frame.state == State::Ok));
-    let mut id_li: Vec<u32> = frame_li.iter().map(|frame| frame.call_id).collect();
-    id_li.sort_unstable();
-    assert_eq!(id_li, vec![1, 2, 3]);
+    assert_unary(&resp.body, &[(1, 1_u32), (2, 2), (3, 3)]);
 
     // A deferred `Set-Cookie` head reaches the client with the response.
-    let cookie = CallLi {
-      id_li: vec![9],
-      func_li: vec![3],
-      arg_li: vec![Vec::new()],
-    };
-    let resp = h3
-      .request(h3_head("PUT", "/rpc"), &icode::encode(&cookie))
-      .await
-      .expect("rpc cookie");
+    let cookie = encode_call(9, 3, Vec::new());
+    let resp = h3.request(h3_head(), &cookie).await.expect("rpc cookie");
     assert!(
       resp.header_li.iter().any(
         |field| field.name.as_slice() == b"set-cookie" && field.value.starts_with(b"sid=token")
       )
     );
 
+    assert_unary(&resp.body, &[(9, "cookie")]);
+
     // One server-streaming call.
-    let stream = CallLi {
-      id_li: vec![10],
-      func_li: vec![2],
-      arg_li: vec![Vec::new()],
-    };
-    let resp = h3
-      .request(h3_head("PUT", "/rpc"), &icode::encode(&stream))
-      .await
-      .expect("rpc stream");
-    let frame_li = decode_frame_li(&resp.body).expect("stream frames");
-    assert_eq!(frame_li.len(), 4);
-    assert_eq!(frame_li[3].state, State::StreamEnd);
+    let stream = encode_call(10, 2, Vec::new());
+    let resp = h3.request(h3_head(), &stream).await.expect("rpc stream");
+    assert_stream(&resp.body, 10, &[0_u32, 1, 2]);
   });
 }
 

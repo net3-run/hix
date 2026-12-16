@@ -21,6 +21,7 @@ use hio_sync::Notify;
 use ihash::{HashMap, HashMapExt};
 
 use crate::{
+  call::{CallExtra, ExtraKind},
   error::{Result, StatusErr},
   state::State,
 };
@@ -60,6 +61,8 @@ impl Drop for ExtGuard<'_> {
 pub struct Ctx {
   /// Server request metadata (peer, parsed head, body and middleware attributes).
   srv: SrvCtx<()>,
+  /// Validated extensions in wire order, including unrecognized nonzero tags.
+  pub extra_li: Vec<Rc<CallExtra>>,
   /// Response fields appended by write-head handlers.
   header_li: RefCell<HeaderLi>,
   /// Response status override.
@@ -70,13 +73,20 @@ pub struct Ctx {
 
 impl Ctx {
   /// Builds the batch context from the server request context.
-  pub(crate) fn from_srv<S>(srv: SrvCtx<S>) -> Self {
+  pub(crate) fn from_srv<S>(srv: SrvCtx<S>, extra_li: Vec<CallExtra>) -> Self {
     Self {
       srv: srv.into_without_state(),
+      extra_li: extra_li.into_iter().map(Rc::new).collect(),
       header_li: RefCell::new(HeaderLi::new()),
       status: Cell::new(None),
       ext: RefCell::new(HashMap::new()),
     }
+  }
+
+  /// Borrows an extension so extractors can share its bytes without copying.
+  #[inline]
+  pub fn extra(&self, kind: ExtraKind) -> Option<&Rc<CallExtra>> {
+    self.extra_li.iter().find(|extra| extra.kind == kind as u8)
   }
 
   /// Connected peer.

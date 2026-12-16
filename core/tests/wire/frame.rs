@@ -39,54 +39,24 @@ fn payload_is_a_slice_of_the_source_buffer() {
 }
 
 #[test]
-fn truncated_input_reports_once() {
-  let mut raw = encode(&[Frame::new(1, State::Ok, vec![1, 2, 3])]);
-  raw.pop();
-  let err = decode_frame_li(&raw).expect_err("truncated");
-  assert_eq!(err, FrameErr::Truncated);
-
-  // A frame header cut before the payload length.
-  assert_eq!(
-    decode_frame_li(&[0x01, 0x00]).expect_err("short header"),
-    FrameErr::Truncated
-  );
-}
-
-#[test]
-fn unknown_state_is_rejected() {
-  assert_eq!(
-    decode_frame_li(&[0x00, 0x09, 0x00]).expect_err("bad state"),
-    FrameErr::BadState(9)
-  );
-}
-
-#[test]
-fn oversized_varint_is_rejected() {
-  // A six-byte varint holding a value wider than `u32`.
-  let wide = [0xff, 0xff, 0xff, 0xff, 0xff, 0x7f];
-  assert_eq!(
-    decode_frame_li(&wide).expect_err("wide id"),
-    FrameErr::Overflow
-  );
-  // Ten continuation bytes overflow the `u64` accumulator.
-  let endless = [0x80; 10];
-  assert_eq!(
-    decode_frame_li(&endless).expect_err("endless varint"),
-    FrameErr::Overflow
-  );
-}
-
-#[test]
-fn non_canonical_varint_is_rejected() {
-  // `[0x80, 0x00]` and `[0x81, 0x00]` carry a redundant trailing zero byte.
-  assert_eq!(
-    decode_frame_li(&[0x80, 0x00]).expect_err("overlong zero"),
-    FrameErr::NonCanonical
-  );
-  assert_eq!(
-    decode_frame_li(&[0x81, 0x00]).expect_err("overlong one"),
-    FrameErr::NonCanonical
-  );
+fn malformed_frame_reports_once() {
+  let mut truncated = encode(&[Frame::new(1, State::Ok, vec![1, 2, 3])]);
+  truncated.pop();
+  for (raw, err) in [
+    (truncated.as_slice(), FrameErr::Truncated),
+    (&[0x01, 0x00], FrameErr::Truncated),
+    (&[0x00, 0x09, 0x00], FrameErr::BadState(9)),
+    // The first id exceeds u32; the second overflows the u64 accumulator.
+    (&[0xff, 0xff, 0xff, 0xff, 0xff, 0x7f], FrameErr::Overflow),
+    (&[0x80; 10], FrameErr::Overflow),
+    (&[0x80, 0x00], FrameErr::NonCanonical),
+    (&[0x81, 0x00], FrameErr::NonCanonical),
+  ] {
+    assert_eq!(decode_frame_li(raw), Err(err), "{raw:x?}");
+    let mut reader = FrameReader::new(raw);
+    assert_eq!(reader.next(), Some(Err(err)), "{raw:x?}");
+    assert!(reader.next().is_none(), "{raw:x?}");
+  }
 }
 
 #[test]

@@ -1,6 +1,6 @@
-//! Route call modules (`<Comp>/api.js`) and their declarations (`<Comp>/api.d.ts`).
+//! Route call modules (`<Comp>.hix/api.js`) and their declarations (`<Comp>.hix/api.d.ts`).
 
-use std::cmp::Ordering;
+use std::{borrow::Cow, cmp::Ordering};
 
 use ihash::{HashMap, HashMapExt, HashSet, HashSetExt};
 
@@ -15,7 +15,7 @@ use crate::{
   rustgen::func_id,
   scan::UNIT,
   schema::{ApiIr, ArgIr, ArgMode, FnApi, RouteApi, prim_name},
-  util::{HEADER, camel, js_doc, js_ident, js_str, ts_ident, unraw},
+  util::{HEADER, camel, js_doc, js_ident, js_str, rel_import, ts_ident, unraw},
 };
 
 /// Parameter role in one route function expression.
@@ -260,14 +260,13 @@ fn cmp_canon(ir: &ApiIr, ca: usize, da: Dir, cb: usize, db: Dir) -> Ordering {
     .then_with(|| da.cmp(&db))
 }
 
-/// Emits `<Comp>/api.js` (or `api.js` for root) for one route.
+/// Emits `<Comp>.hix/api.js` for one route.
 pub(super) fn route_js(
   route: &RouteApi,
   from_dir_li: &[String],
   local_type_li: &[usize],
   layout: &JsLayout<'_>,
   func_map: &HashMap<String, u32>,
-  cfg: &crate::Config,
 ) -> GenResult<String> {
   let ir = layout.ir;
   let fn_export_li = fn_export_name_li(route)?;
@@ -291,10 +290,7 @@ pub(super) fn route_js(
     }
   }
 
-  let mut use_req = false;
-  let mut use_req_cap = false;
-  let mut use_stream = false;
-  let mut use_stream_cap = false;
+  let mut caller_map = HashMap::new();
   let mut seed_ref_set = HashSet::new();
   let mut enc_comb_set = HashSet::new();
   let mut dec_comb_set = HashSet::new();
@@ -327,40 +323,24 @@ pub(super) fn route_js(
           planner.register(Some(inst), Dir::Enc)
         }
       };
-      let ret_slot = match (f.item.is_some(), f.needs_captcha) {
-        (true, true) => {
-          use_stream_cap = true;
-          planner.register(f.item_inst, Dir::Dec)
-        }
-        (true, false) => {
-          use_stream = true;
-          planner.register(f.item_inst, Dir::Dec)
-        }
-        (false, true) => {
-          use_req_cap = true;
-          planner.register(f.ok_inst, Dir::Dec)
-        }
-        (false, false) => {
-          use_req = true;
-          planner.register(f.ok_inst, Dir::Dec)
-        }
+      let (caller, output) = match (f.item.is_some(), f.needs_captcha) {
+        (false, false) => ("req", f.ok_inst),
+        (false, true) => ("reqCap", f.ok_inst),
+        (true, false) => ("stream", f.item_inst),
+        (true, true) => ("streamCap", f.item_inst),
       };
+      caller_map
+        .entry(caller)
+        .or_insert_with(|| local_pick(caller, &mut used_local));
+      let ret_slot = planner.register(output, Dir::Dec);
       let err_slot = planner.register(f.err_inst, Dir::Dec);
-      fn_slot_li.push((arg_slot, ret_slot, err_slot));
+      fn_slot_li.push((caller, arg_slot, ret_slot, err_slot));
     }
   }
 
   let (shared_codec_li, local_codec_li) = split_codec(layout, &seed_ref_set);
 
-  let r_local = if use_req || use_req_cap || use_stream || use_stream_cap {
-    Some(local_pick("R", &mut used_local))
-  } else {
-    None
-  };
-  let req_local = use_req.then(|| local_pick("req", &mut used_local));
-  let req_cap_local = use_req_cap.then(|| local_pick("reqCap", &mut used_local));
-  let stream_local = use_stream.then(|| local_pick("stream", &mut used_local));
-  let stream_cap_local = use_stream_cap.then(|| local_pick("streamCap", &mut used_local));
+  let r_local = (!caller_map.is_empty()).then(|| local_pick("R", &mut used_local));
 
   let mut codec_local_map = HashMap::new();
   let mut codec_imp_li = Vec::with_capacity(shared_codec_li.len());
@@ -496,51 +476,22 @@ pub(super) fn route_js(
     out.push('\n');
   }
 
-  let icode_pkg = cfg.icode_pkg.trim_end_matches('/');
-  if let Some(line) = runtime_import_line(
-    req_local.as_deref(),
-    "reqCap",
-    req_cap_local.as_deref(),
-    &format!("{icode_pkg}/hix/req.js"),
-  ) {
-    out.push_str(&line);
-    out.push('\n');
-  }
-  if let Some(line) = runtime_import_line(
-    stream_local.as_deref(),
-    "streamCap",
-    stream_cap_local.as_deref(),
-    &format!("{icode_pkg}/hix/stream.js"),
-  ) {
-    out.push_str(&line);
-    out.push('\n');
-  }
-  if !dec_alias_map.is_empty() {
-    out.push_str(&format!(
-      "{}\n",
-      comb_import_line(&dec_alias_map, &format!("{icode_pkg}/decode.js"))
-    ));
-  }
-  if !enc_alias_map.is_empty() {
-    out.push_str(&format!(
-      "{}\n",
-      comb_import_line(&enc_alias_map, &format!("{icode_pkg}/encode.js"))
-    ));
-  }
-  if !dec_shared_alias_map.is_empty() {
-    let rel = shared_helper_rel(from_dir_li, Dir::Dec);
-    out.push_str(&format!(
-      "{}\n",
-      comb_import_line(&dec_shared_alias_map, &rel)
-    ));
-  }
-  if !enc_shared_alias_map.is_empty() {
-    let rel = shared_helper_rel(from_dir_li, Dir::Enc);
-    out.push_str(&format!(
-      "{}\n",
-      comb_import_line(&enc_shared_alias_map, &rel)
-    ));
-  }
+  let icode_pkg = layout.icode_pkg;
+  named_import(&mut out, &caller_map, || {
+    hix_import_path(from_dir_li, layout.hix_js)
+  });
+  named_import(&mut out, &dec_alias_map, || {
+    format!("{icode_pkg}/decode.js")
+  });
+  named_import(&mut out, &enc_alias_map, || {
+    format!("{icode_pkg}/encode.js")
+  });
+  named_import(&mut out, &dec_shared_alias_map, || {
+    shared_helper_rel(from_dir_li, Dir::Dec)
+  });
+  named_import(&mut out, &enc_shared_alias_map, || {
+    shared_helper_rel(from_dir_li, Dir::Enc)
+  });
   for line in codec_imp_li {
     out.push_str(&line);
     out.push('\n');
@@ -557,7 +508,7 @@ pub(super) fn route_js(
     export_li.push(format!("  {doc}{name} = {val_idx}"));
   }
   let r_name = r_local.as_deref().unwrap_or("");
-  for ((f, (arg_slot, ret_slot, err_slot)), fn_name) in
+  for ((f, (caller, arg_slot, ret_slot, err_slot)), fn_name) in
     route.fn_li.iter().zip(&fn_slot_li).zip(&fn_export_li)
   {
     let arg_codec = slot_expr(
@@ -582,12 +533,7 @@ pub(super) fn route_js(
       &syn_name_li,
     );
     let id = func_id(func_map, route, &f.variant)?;
-    let caller = match (f.item.is_some(), f.needs_captcha) {
-      (true, true) => stream_cap_local.as_deref().expect("streamCap local"),
-      (true, false) => stream_local.as_deref().expect("stream local"),
-      (false, true) => req_cap_local.as_deref().expect("reqCap local"),
-      (false, false) => req_local.as_deref().expect("req local"),
-    };
+    let caller = &caller_map[*caller];
     let ret_expr = match ret_codec {
       CodecExpr::Zero => "0".to_owned(),
       CodecExpr::Prim(s) | CodecExpr::Ident(s) => s,
@@ -683,37 +629,36 @@ fn comb_alias_pick(
   out
 }
 
-/// Builds a sorted `import { ... } from '...'` line honoring local aliases.
-fn comb_import_line(alias_map: &HashMap<String, String>, path: &str) -> String {
+/// Writes one sorted named import, skipping path construction for unused modules.
+fn named_import<K: AsRef<str> + Ord, P: AsRef<str>>(
+  out: &mut String,
+  alias_map: &HashMap<K, String>,
+  path: impl FnOnce() -> P,
+) {
+  if alias_map.is_empty() {
+    return;
+  }
   let mut pair_li = alias_map.iter().collect::<Vec<_>>();
-  pair_li.sort_by_key(|(a, _)| *a);
-  let spec_li = pair_li
-    .into_iter()
-    .map(|(orig, local)| import_spec_one(orig, local))
-    .collect::<Vec<_>>();
-  format!("import {{ {} }} from {}", spec_li.join(", "), js_str(path))
+  pair_li.sort_unstable_by_key(|(name, _)| *name);
+  out.push_str("import { ");
+  for (idx, (orig, local)) in pair_li.into_iter().enumerate() {
+    if idx != 0 {
+      out.push_str(", ");
+    }
+    out.push_str(&import_spec_one(orig.as_ref(), local));
+  }
+  out.push_str(" } from ");
+  out.push_str(&js_str(path().as_ref()));
+  out.push('\n');
 }
 
-/// Builds `import default, { named } from '...'` omitting unused bindings.
-fn runtime_import_line(
-  default_local: Option<&str>,
-  named_orig: &str,
-  named_local: Option<&str>,
-  path: &str,
-) -> Option<String> {
-  let quoted = js_str(path);
-  match (default_local, named_local) {
-    (Some(def), Some(named)) => Some(format!(
-      "import {def}, {{ {} }} from {quoted}",
-      import_spec_one(named_orig, named)
-    )),
-    (Some(def), None) => Some(format!("import {def} from {quoted}")),
-    (None, Some(named)) => Some(format!(
-      "import {{ {} }} from {quoted}",
-      import_spec_one(named_orig, named)
-    )),
-    (None, None) => None,
+/// Resolve relative module specifiers from the JS output root, never the process cwd.
+fn hix_import_path<'a>(from_dir_li: &[String], path: &'a str) -> Cow<'a, str> {
+  if from_dir_li.is_empty() || !(path.starts_with("./") || path.starts_with("../")) {
+    return Cow::Borrowed(path);
   }
+  let target = path.strip_prefix("./").unwrap_or(path);
+  Cow::Owned(rel_import(from_dir_li, [], target))
 }
 
 /// Formats `orig` or `orig as local`.
@@ -743,13 +688,14 @@ fn local_pick(base: &str, used: &mut HashSet<String>) -> String {
   name
 }
 
-/// Emits `<Comp>/api.d.ts` (or `api.d.ts` for root) for one route.
+/// Emits `<Comp>.hix/api.d.ts` for one route.
 pub(super) fn route_dts(
   route: &RouteApi,
   from_dir_li: &[String],
   local_type_li: &[usize],
   layout: &JsLayout<'_>,
 ) -> GenResult<String> {
+  const REQ_OPT_LI: &str = "ReqOptLi";
   let ir = layout.ir;
   let fn_export_li = fn_export_name_li(route)?;
   let empty_map = HashMap::new();
@@ -759,7 +705,7 @@ pub(super) fn route_dts(
   };
   let mut dep_set = HashSet::new();
   for f in &route.fn_li {
-    let _ = fn_signature(f, &camel(&f.name), &probe, &mut dep_set, "ReqOptLi");
+    let _ = fn_signature(f, &camel(&f.name), &probe, &mut dep_set, REQ_OPT_LI);
   }
   for &idx in local_type_li {
     dep_set.insert(idx);
@@ -789,11 +735,12 @@ pub(super) fn route_dts(
     inline_const_li.push(entry_li);
   }
 
-  let opt_local = local_pick("ReqOptLi", &mut used);
   let mut all_dep_li = Vec::with_capacity(shared_dep_li.len() + local_type_li.len());
   all_dep_li.extend(shared_dep_li.iter().copied());
   all_dep_li.extend(local_type_li.iter().copied());
   let ref_name_map = ref_name_pick(ir, &all_dep_li, &mut used);
+  // Prefer the public business type name when it also happens to be ReqOptLi.
+  let opt_local = local_pick(REQ_OPT_LI, &mut used);
 
   let ctx = TsCtx {
     ir,
@@ -812,6 +759,14 @@ pub(super) fn route_dts(
     out.push_str(&js_doc(&route.doc, ""));
     out.push('\n');
   }
+  if !route.fn_li.is_empty() {
+    let spec = import_spec_one(REQ_OPT_LI, &opt_local);
+    let path = hix_import_path(from_dir_li, layout.hix_js);
+    out.push_str(&format!(
+      "import type {{ {spec} }} from {}\n",
+      js_str(&path)
+    ));
+  }
   for idx in &shared_dep_li {
     let orig = ts_ident(&ir.db.inst_li[*idx].name);
     let local = &ref_name_map[idx];
@@ -819,17 +774,12 @@ pub(super) fn route_dts(
     let rel = shared_type_import_path(ir, from_dir_li, *idx);
     out.push_str(&format!("import type {{ {spec} }} from {}\n", js_str(&rel)));
   }
-  if !shared_dep_li.is_empty() {
+  if !route.fn_li.is_empty() || !shared_dep_li.is_empty() {
     out.push('\n');
   }
   for (&idx, const_li) in local_type_li.iter().zip(&inline_const_li) {
     out.push_str(&inline_type_dts(idx, ir, &ctx, const_li));
     out.push('\n');
-  }
-  if !route.fn_li.is_empty() {
-    out.push_str(&format!(
-      "type {opt_local} = ReadonlyArray<readonly [1, AbortSignal] | readonly [2, ReadonlyArray<readonly [string, string]>]>\n\n"
-    ));
   }
   out.push_str(&fn_text_li.join("\n"));
   Ok(out)

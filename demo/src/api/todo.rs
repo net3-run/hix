@@ -81,7 +81,7 @@ pub async fn toggle(id: u32) -> Result<bool, TodoErr> {
   })
 }
 
-/// Removes every item after verifying the click captcha answer in the `c` header.
+/// Removes every item after verifying the click captcha answer in the RPC body.
 pub async fn clear(_cap: Ext<hix_captcha::Captcha>) -> Result<u32, TodoErr> {
   Ok(DB.with(|db| db.borrow_mut().drain(..).count() as u32))
 }

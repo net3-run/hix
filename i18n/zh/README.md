@@ -12,7 +12,7 @@
 - 响应头写入屏障机制：代码生成器在编译期扫描接口签名中的 SetCookie 或 SetHeader，并生成 RpcHandler::writes_head。服务端会延迟发送响应头，直至所有响应头写入调用完成，随后合并响应头并恢复流式输出。
 - 单核无锁动态证书缓存：按 SNI 按需加载并合并并发请求，支持通配符共享和过期回调。同一缓存实例根据 ALPN 分别生成 TCP 和 QUIC 服务端配置。
 - 纯约定、零宏代码生成：通过 Rust 语法解析扫描约定目录和公有异步函数，增量维护 ID 永不复用的函数枚举及分发器，并生成可按需引入、支持摇树优化的 JS 模块，以及与 [icode.js](https://atomgit.com/i18n-site/rs/tree/main/icode.js) 保持一致的完整类型声明。
-- 无缝自动批处理与验证码重试：浏览器运行时按路由自动对微任务进行批处理；服务器端流式调用独立发送并支持取消。当触发验证码状态码时，弹出窗口不会合并——每次调用均使用通过请求头返回的凭据单独重试。
+- 浏览器按路由合并普通请求，支持独立的流式调用和取消。需要验证码时，只重试触发验证的调用，答案直接写入二进制请求体。
 - 零中断重启与优雅关机：集成用于资源释放的 ShutdownFlag 信号，并在 Linux 上与 systemd 协同实现零丢包热重启流程，涵盖 TCP 迁移以及基于 DCID 编码的内核级 QUIC 路由。
 
 ## 模块布局
@@ -21,9 +21,9 @@
 
 - core (hio_api_core)：基于 icode 的流式批处理内核，定义了显式响应帧结构、State 状态码、Ctx 请求上下文与属性访问、每批提取器缓存、RpcHandler::writes_head 写头屏障以及 StreamTx。
 - cookie (hio_api_cookie)：设备 Cookie 中间件与 DeviceId 提取器；单个 i Cookie 携带固定长度标识符及签发日期。
-- captcha (hio_api_captcha)：验证码重试凭据提取器，用于解码 c 标头中的无填充 base64url。
-- gen (hio_api_gen / hio-api-gen)：一款 Rust 语法扫描与代码生成 CLI 工具，通过 clap_args 解析参数，生成增量稳定的 Func 枚举、服务器端分发器、前端编解码模块及类型声明。
-- js：浏览器端运行时 _.js，提供基于微任务的自动合并批处理队列、流式帧解析、独立的验证码重试以及状态码钩子。
+- [hix_captcha](https://crates.io/crates/hix_captcha) 提取二进制验证码答案并校验点选结果。
+- gen (higen)：一款 Rust 语法扫描与代码生成 CLI 工具，通过 clap_args 解析参数，生成增量稳定的 Func 枚举、服务器端分发器、前端编解码模块及类型声明。
+- WebC 纯 JS 组件 [hix](https://webc.site/zh/ui/hix) 处理请求合批、流式帧解析、验证码重试和状态回调。
 
 ## 后端易用性
 
@@ -83,16 +83,12 @@ pub async fn profile(
 // 写头接口：当签名包含 SetCookie 或 SetHeader 时，在生成的 writes_head 中标记为 true。
 pub async fn signin(
   device: Ext<hio_api_cookie::DeviceId>,
-  token: Ext<hio_api_captcha::CaptchaToken>,
+  _captcha: Ext<hix_captcha::Captcha>,
   cookie: SetCookie,
   mail: String,
   pwd: String,
 ) -> Result<User, SigninErr> {
   let _ = device;
-  if token.as_ref().is_none() {
-    // 返回带可选挑战负载的 CAPTCHA 状态码。
-    return Err(State::Captcha.with(&gen_challenge().await?));
-  }
   if pwd.len() < 6 {
     // 业务错误通过 ? 自动转换为强类型错误帧。
     Err(SigninErr::BadPassword)?;
@@ -176,7 +172,6 @@ HTTP 响应头必须在首个响应体分块之前发送，否则服务器将无
 
 ```rust
 use hio::srv::Server;
-use hio_api_captcha::CAPTCHA_HEADER;
 use hio_api_cookie::CookieI;
 use hio_srv::{Response, Router};
 use hio_srv_mw::{BodyLimit, Cors, CorsOrigin, RealIp, TraceLog};
@@ -206,9 +201,7 @@ pub async fn run() -> hio::IoResult<()> {
       Cors::new()
         .with_origin(CorsOrigin::Fixed(vec!["https://example.com".to_owned()]))
         // 跨域设备 Cookie 需要显式启用凭证
-        .with_credential(true)
-        // 验证码重试请求头需要显式加入白名单
-        .allow_header(CAPTCHA_HEADER),
+        .with_credential(true),
     )
     .layer(BodyLimit::new(1024 * 1024))
     .layer(TraceLog::new());
@@ -225,14 +218,14 @@ pub async fn run() -> hio::IoResult<()> {
 
 ### 中间件与请求工具
 
-从 [set_cookie](https://atomgit.com/i18n-site/rs/tree/main/set_cookie) 和 [x_real_ip](https://atomgit.com/i18n-site/rs/tree/main/x_real_ip) 中提炼为线程本地中间件和提取器。设备 Cookie 由 `hio_api_cookie` 提供，通用 HTTP 中间件由 `hio_srv_mw` 提供，验证码凭证由 `hio_api_captcha` 提供：
+从 [set_cookie](https://atomgit.com/i18n-site/rs/tree/main/set_cookie) 和 [x_real_ip](https://atomgit.com/i18n-site/rs/tree/main/x_real_ip) 中提炼为线程本地中间件和提取器。设备 Cookie 由 `hio_api_cookie` 提供，通用 HTTP 中间件由 `hio_srv_mw` 提供，验证码凭证由 `hix_captcha` 提供：
 
 - CookieI：使用单一的 i Cookie，其值由十六字节设备标识符加固定四位签发日期组成；当缺失或格式无效时，生成随机字节并以 base64url 编码下发，属性包含 HttpOnly、Secure、Path=/、Partitioned，最长有效期四百天。
 - 自动续期：当签发日期超过默认约 12 天的续期间隔或处于未来时间时，重新签发相同的 i 并更新签发日期；间隔内的请求不写入响应头。边缘代理使用前 22 个字符作为稳定的路由键。
 - 域策略：默认为 CookieDomain::AUTO_TLD，从请求的 Host 中提取末尾的公共后缀标签（可通过 with_tld_level 调整）；也支持指定固定域的 CookieDomain::fixed 以及将作用域限定为当前 Host 的 CookieDomain::HOST_ONLY。
 - RealIp：代理请求头默认不受信任；调用 .trusted() 后，按 CF-Connecting-IP、X-Real-IP、X-Forwarded-For 的优先级顺序解析客户端真实地址，若无匹配请求头或未启用信任则回退到对端连接地址。
-- CaptchaToken：从重试请求头 c 中读取 base64url 编码的验证码凭证，并将其注入上下文供 API 校验使用。
-- Cors：支持 CorsOrigin::Any、CorsOrigin::Echo 和 CorsOrigin::Fixed；自动拦截 OPTIONS 预检请求并返回 204；默认仅允许 content-type，并通过 allow_header(hio_api_captcha::CAPTCHA_HEADER) 附加验证码标头。
+- `CaptchaToken` 读取未经验证的答案字节。需要自动校验时，挂载 `CaptchaLayer` 并在业务函数中声明 `Ext<Captcha>`。
+- `Cors` 处理跨域预检。验证码随请求体传输，无需单独配置请求头。
 - BodyLimit：在中间件阶段校验请求体字节长度限制，超出时返回 413 Payload Too Large。
 - TraceLog：当对应的 Info 日志目标启用时，记录每次请求的方法、路径、状态码、对端地址及微秒级耗时。
 
@@ -240,13 +233,43 @@ pub async fn run() -> hio::IoResult<()> {
 
 ### 请求与响应帧结构
 
-请求方法固定为 PUT；请求体为单个经 icode 编码的 CallLi：
+客户端使用 PUT，按下列顺序将 `CallLi` 编码成 icode 二进制请求体。
 
-- id_li：调用序列号列表；序列号在同一批次内唯一。
-- func_li：函数枚举序数值列表
-- arg_li：对应参数的 icode 编码字节负载列表
+- `id_li` 存放本批次内唯一的非零调用编号。
+- `func_li` 存放对应的函数编号。
+- `arg_li` 存放各调用的 icode 参数字节。
+- `extra_li: Vec<CallExtra>` 存放请求扩展，默认空列表。它独立于前三个等长列表。
 
-响应返回 HTTP 200，在 HTTP/1.1 的 Transfer-Encoding: chunked 或 HTTP/2 与 HTTP/3 的 DATA 流中采用显式基于长度的帧结构；解析过程独立于传输层的分段边界：
+每个 `CallExtra` 由 `kind: u8` 和 `data: Vec<u8>` 组成。类型编号从 1 到 255，同一请求内不能重复。未知的非零类型保留在 `ctx.extra_li`，各扩展与参数共用单项和总字节限制。增加扩展时分配固定编号，已有编号保持不变。
+
+```rust
+use hix::{CallExtra, CallLi, ExtraKind};
+
+let mut batch = CallLi {
+  id_li: vec![1],
+  func_li: vec![func_id],
+  arg_li: vec![arg],
+  ..Default::default()
+};
+batch.extra_li.push(CallExtra::new(ExtraKind::CaptchaAnswer, answer));
+```
+
+JS 对应的扩展编码为 `vec(struct([u8, bytes]))`。普通调用自动写入空列表。自定义扩展通过 `REQ_EXTRA_LI` 传入，每一项都是 `[类型编号, Uint8Array]`。例如下面的类型编号由应用双方约定。
+
+```js
+import { REQ_EXTRA_LI } from './ui/hix/_.js'
+import { list } from './ui/Todo.hix/api.js'
+
+const TRACE = 200,
+  CONTEXT = 201,
+  extra_li = [[TRACE, traceBytes], [CONTEXT, contextBytes]]
+
+await list([[REQ_EXTRA_LI, extra_li]])
+```
+
+旧版三列请求体与新版协议不兼容，需要同时升级 JS 客户端和 Rust 服务端。
+
+响应体直接传输二进制帧。HTTP/1.1 的 chunk 和 HTTP/2、HTTP/3 的 DATA 帧都可能拆开或合并 RPC 帧。客户端按下面的长度字段解析。
 
 ```text
 [uvarint call_id][u8 state][uvarint payload_len][payload_bytes]
@@ -267,14 +290,16 @@ pub async fn run() -> hio::IoResult<()> {
 - NoPermission：权限不足
 - RateLimit：触发速率限制
 - MissFunc：未找到函数序数值或该函数已停用
-- ArgsInvalid：无法解码请求体、输入参数或验证码请求标头。
+- ArgsInvalid 表示请求体或参数无法解码、扩展类型为零或重复、验证码答案为空，或多个调用共用一份答案。
 - BatchLimit：单批次调用次数或负载大小超出限制
 - Internal：意外的服务器内部错误
 - MiddlewareErr：中间件拒绝或执行失败
 
 ### 验证码重试机制
 
-当多个并发子调用同时触发验证码时，前端不会合并验证码提示；而是针对每个 call_id 独立调用用户注册的异步验证码函数，随后将携带 base64url 凭据的单个 PUT 请求通过 HTTP 请求头 `c` 直接发送至服务器。
+`ExtraKind::CaptchaAnswer` 的固定编号是 `1`，对应 JS 的 `EXTRA_CAPTCHA_ANSWER`。载荷为非空答案字节。每次提交只发送原调用，并保留其他类型的扩展。再次答题会替换上一份答案。普通请求和流式请求共用此协议。
+
+多个调用分别触发验证时，每个调用有独立的提交函数。服务端拒绝同一批次的多个调用共用验证码答案。
 
 ## 代码生成与增量演化
 
@@ -283,22 +308,23 @@ pub async fn run() -> hio::IoResult<()> {
 该 CLI 工具通过 clap_args 解析参数，并扫描指定源目录下的公开模块和函数：
 
 ```sh
-hio-api-gen src/api --rs src/gen --js web/src/api
+webc add hix -o web/ui
+bun i
+higen src/api --js web/ui
 ```
 
-- 位置参数：Rust API 源目录的路径（包含 mod.rs 或 lib.rs）。
-- --rs：生成 Rust 枚举、路由绑定及分发器的输出目录
-- --js：生成前端编解码器、端点函数及类型声明的输出目录
-- --runtime：生成代码中前端运行时的导入路径；默认值为 ./_.js
-- --icode-pkg：生成代码中 icode 基础运行时的导入包名；默认值为 @i18n.site/icode。
-- --bigint-type：将指定类型别名映射为 BigInt 编解码器（u64n 或 i64n）；支持逗号分隔的多个值或重复使用该标志。
+- 位置参数指定项目或 API 目录，生成器在项目的 `src/gen` 输出 Rust 枚举和分发器。
+- `--js` 指定前端调用模块及类型声明的输出目录。
+- `--icode-pkg` 指定编解码模块的包名或路径，默认为 `@i18n.site/icode`。
+- `--hix-js` 指定客户端入口，默认值为 `./hix/_.js`。相对路径从 `--js` 指定的目录开始解析。
+- `--bigint-type` 指定按 BigInt 编解码的类型别名，可用逗号分隔或重复传入。
 
 ### 增量稳定的枚举与参数结构体生成
 
 每次扫描首先读取已有的生成文件，并按函数全名对齐编号；新函数分配下一个顺序编号，已删除函数保留其编号作为注释占位且永不复用，同名恢复的函数继续沿用原始编号，从而在灰度发布和热重启过程中确保跨版本的协议兼容性：
 
 ```rust
-// 请勿编辑，由 hio_api_gen 生成
+// 请勿编辑，由 higen 生成
 
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -331,77 +357,61 @@ pub enum Func {
 
 遵循 [icode.js](https://atomgit.com/i18n-site/rs/tree/main/icode.js) 的静态编译风格，前端代码生成以纯 Rust 实现，不依赖宿主 Node 或 Bun 运行时：
 
-- 结构体和元组保留紧凑的位置数组表示；编译时，重复使用的原生组合子会被提取到共享的 _e.js 和 _d.js 中；线协议签名相同的类型会自动重新导出以供复用，使打包器可按需执行树摇。
-- 每个结构体会同步生成字段索引常量对象，同时支持数组解构和通过索引常量进行基于名称的字段访问，无对象包装开销。
-- 无载荷枚举生成命名的整数常量对象；带载荷枚举生成可辨识的元组联合类型；业务错误枚举和结构体自动绑定到对应调用的错误解码器。
-- 每个接口文件从 ./_.js 导入基础调用原语，自动绑定函数 ID、输入编码器、输出解码器和错误解码器。
-- 同时同步生成完整的 .d.ts 声明文件，使用 TypeScript 命名元组保留所有字段名、字段索引常量类型以及枚举变体定义。
-- 从 Rust 源码中提取文档注释，并自动将其传递到生成的 .js 和 .d.ts 文件中的函数、参数、结构体、字段及枚举变体。
+- 路由 `todo` 生成 `web/ui/Todo.hix/api.js` 和 `api.d.ts`。根路由放在 `Root.hix/`。调用模块从 `../hix/_.js` 按需导入 `req`、`reqCap`、`stream` 和 `streamCap`。
+- 结构体和元组用数组表示，字段索引、枚举编号以数字常量导出。跨路由复用的定义放在 `api.hix/`。
+- `api.d.ts` 保留命名元组、枚举联合类型与函数签名。Rust 文档注释同步输出到 JS 和类型声明中。
 
-## 前端易用性
+## 前端接入
+
+### 分开安装界面和后端接入
+
+在 `web/ui/Todo.hix/_.js` 中导入生成的 `./api.js`，将请求回调注册给 `Todo`。生成器保留手写的 `_.js`。发布时，`Todo` 只依赖界面模块，`Todo.hix` 依赖 `Todo` 和 `hix`。
+
+验证码也遵循这个约定。运行 `webc add Captcha` 可以自行提供回调。运行 `webc add Captcha.hix` 会同时安装界面和后端接入，初始化示例见 [Captcha.hix](https://webc.site/zh/ui/Captcha.hix)。
 
 ### 运行时配置
 
-前端运行时 ./_.js 导出了 State、StatusError 以及以下环境配置钩子：
+在站点入口分别配置网址、验证码和状态回调。各模块使用自己的 `set(数字常量, 值)`。初始化与生成代码应导入同一个客户端入口。以下示例使用 demo 自己的验证码弹窗。
 
 ```js
-import { onStatus, setBase, setBatchCfg, setCaptcha, State } from './_.js'
+import {
+  NET_BASE, netSet, SOLVE, captchaSet, STATE_RATE_LIMIT, statusSet
+} from './ui/hix/_.js'
+import captchaSolve from './captcha.js'
+import { captchaLoad } from './net.js'
 
-// 设置 API 基础地址或路由前缀
-setBase('/api')
-
-// 可选：调整批处理上限（默认：每批最多 64 项且 256 KiB）。
-setBatchCfg({ maxLen: 64, maxBytes: 256 * 1024 })
-
-// 注册异步验证码弹窗逻辑；每次触发独立调用，不做合并
-setCaptcha(async (challenge) => {
-  const token = await openCaptchaModal(challenge)
-  return token
-})
-
-// 注册全局状态码钩子；返回值可用于取消订阅。
-const off = onStatus(State.NeedSignin, () => {
-  location.href = '/login'
+netSet(NET_BASE, '/api')
+captchaSet(SOLVE, captchaSolve(captchaLoad))
+const off = statusSet(STATE_RATE_LIMIT, () => {
+  console.warn('请求过于频繁')
 })
 ```
 
+示例中，`captchaLoad(signal)` 获取挑战字节，`captchaSolve(captchaLoad)` 返回弹窗处理函数。客户端传入 `(challenge, signal, submit)`。弹窗调用 `await submit(answer)`，成功返回 `true`，需重试时返回新挑战。调用 `off()` 可移除限流监听。
+
 ### 业务调用与自动批处理
 
-生成的前端函数行为与普通异步函数完全一致；运行时为每个路由维护一个待处理队列，并支持通过可选的末尾参数传递 signal 和 headers：
+下面调用[待办事项示例](../../demo/README.md)生成的接口。末尾的可选参数是由数字常量与值组成的二元组列表。
 
 ```js
-import { info, profile, User } from './pub.js'
-import { complete, signin, SigninErr } from './auth.js'
+import { REQ_SIGNAL } from './ui/hix/_.js'
+import { TODO_TITLE, list, progress, who } from './ui/Todo.hix/api.js'
 
-// 同一事件循环内对同一路由的调用会通过微任务自动合并为单次 PUT 请求
-const [user, userProfile] = await Promise.all([
-  info(1),
-  profile(),
-])
-// 字段可通过解构或结构体索引常量访问，无需额外的包装对象
-const [uid, name] = user
-console.log(uid, name, user[User.name])
+const [items, device] = await Promise.all([list(), who()])
+console.log(device)
+for (const item of items) console.log(item[TODO_TITLE])
 
-// 强类型业务错误会自动解码后抛出
-try {
-  await signin('a@example.com', '123')
-} catch (err) {
-  if (err === SigninErr.BadPassword) {
-    console.log('Incorrect password')
-  }
-}
-
-// 服务端流式推送返回 AsyncIterable，并支持通过 AbortSignal 主动取消
 const ac = new AbortController()
-for await (const chunk of complete('Hello', { signal: ac.signal })) {
-  processChunk(chunk)
+for await (const step of progress(10, 100, [[REQ_SIGNAL, ac.signal]])) {
+  console.log(step)
+  if (step === 5) break
 }
 ```
 
 批处理与直发规则：
 
 - 同一路由上的单次调用会入队，首个条目调度微任务以批量刷新队列；当队列条目数或编码字节数达到上限时，立即发送该批次。
-- 携带验证码标头 c 的重试调用、超出单批次字节阈值的超大负载，以及服务器端流式调用，均会自动绕过批次队列并发出独立的 PUT 请求，从而避免前端取消流式请求时意外中断同一批次中的短调用。
+- 带非空扩展列表的调用、验证码重试、达到单批字节阈值的请求和流式调用均独立发送。
 
 ## 动态证书缓存
 
@@ -433,3 +443,11 @@ for await (const chunk of complete('Hello', { signal: ac.signal })) {
 ## 构建此工作区
 
 这些 crate 通过 `path` 依赖与注册表 `version` 依赖共同引用运行时，因此必须在当前仓库旁侧检出 [hio](https://atomgit.com/net3/hio) 的副本。`cargo publish` 会移除路径依赖而保留版本依赖，因此本地目录结构不影响发布产物。
+
+## 本地测试
+
+在仓库根目录运行 `bun install`，并确保本机已缓存离线构建所需的 Rust 依赖。将 `tsc` 加入 `PATH` 可同时检查生成的类型声明。
+
+- `./test.sh` 用 cargo-nextest 运行启用全部功能的 Rust 测试。
+- `./test.sh -p higen --test generate scan::` 只运行生成器的扫描测试。协议和设备测试可分别用 `-p hix --test wire` 和 `-p hix_cookie --test device` 选择。
+- `./gate.sh --strict` 检查格式、Clippy、浏览器端到端测试、文档和 Rust 测试，失败时不重试。

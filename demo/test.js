@@ -1,6 +1,13 @@
 // End-to-end check of the demo: starts the built server, then drives it with
 // the generated browser modules exactly like the page does.
-import { afterAll, beforeAll, expect, test } from 'bun:test'
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test
+} from 'bun:test'
 import {
   existsSync,
   mkdtempSync,
@@ -12,6 +19,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+import { caught, serverUrl, stopServer } from '../test/runtime.js'
 import {
   arr,
   bytes,
@@ -28,9 +36,17 @@ import {
   u16 as u16E,
   vec as vecE
 } from '@i18n.site/icode/encode.js'
-import { ERR_PAYLOAD, ERR_STATE, statusOf } from '@i18n.site/icode/hix/err.js'
-import { NET_BASE, ON_CAPTCHA, net, set } from '@i18n.site/icode/hix/net.js'
-import { STATE_CAPTCHA } from '@i18n.site/icode/hix/state.js'
+import {
+  SOLVE,
+  captchaSet,
+  ERR_PAYLOAD,
+  ERR_STATE,
+  statusOf,
+  NET_BASE,
+  net,
+  netSet,
+  STATE_CAPTCHA
+} from './web/ui/hix/_.js'
 
 const HERE = import.meta.dirname,
   BIN = join(HERE, 'target', 'debug', 'hix_demo'),
@@ -54,30 +70,15 @@ beforeAll(async () => {
     stdout: 'pipe',
     stderr: 'pipe'
   })
-  let port = ''
-  for (let i = 0; i < 400; ++i) {
-    if (existsSync(ready)) {
-      port = readFileSync(ready, 'utf8').trim()
-      break
-    }
-    if (proc.exitCode !== null) break
-    await Bun.sleep(50)
-  }
-  if (!port) {
-    proc.kill('SIGKILL')
-    throw new Error(
-      'demo server did not start:\n' + (await new Response(proc.stderr).text())
-    )
-  }
-  base = 'http://127.0.0.1:' + port
-  set(NET_BASE, base)
+  base = await serverUrl(proc, ready, 400)
+  netSet(NET_BASE, base)
   api = await import(
-    pathToFileURL(join(HERE, 'web', 'gen', 'Todo', 'api.js')).href
+    pathToFileURL(join(HERE, 'web', 'ui', 'Todo.hix', 'api.js')).href
   )
 })
 
-afterAll(() => {
-  proc?.kill('SIGTERM')
+afterAll(async () => {
+  await stopServer(proc)
   if (tmp) rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -92,29 +93,6 @@ test('page and bundle are served by the demo itself', async () => {
   expect(text).not.toContain('globalThis.fetch')
 })
 
-test('add, list and typed business errors', async () => {
-  expect(await api.list()).toEqual([])
-  const item = await api.add('  first  ')
-  expect(item[api.TODO_TITLE]).toBe('first')
-  expect(item[api.TODO_DONE]).toBe(false)
-  expect(await api.list()).toHaveLength(1)
-  let err = null
-  try {
-    await api.add('   ')
-  } catch (caught) {
-    err = caught
-  }
-  expect(err).toBe(api.TODO_ERR_EMPTY_TITLE)
-  expect(await api.toggle(item[api.TODO_ID])).toBe(true)
-  let missing = null
-  try {
-    await api.toggle(999)
-  } catch (caught) {
-    missing = caught
-  }
-  expect(missing).toBe(api.TODO_ERR_NOT_FOUND)
-})
-
 test('device cookie, client ip and Set-Cookie', async () => {
   const [device, ip] = (await api.who()).split('|')
   expect(device).toHaveLength(22)
@@ -122,101 +100,109 @@ test('device cookie, client ip and Set-Cookie', async () => {
   expect(await api.login('alice')).toBe('hello, alice')
 })
 
-test('captcha POST challenge, reqCap codegen, and CORS preflight work end to end', async () => {
-  const entry_li = readdirSync(join(HERE, 'web', 'gen')).sort()
-  expect(entry_li).toEqual(['Todo'])
-  const gen_code = readFileSync(
-    join(HERE, 'web', 'gen', 'Todo', 'api.js'),
-    'utf8'
-  )
-  expect(gen_code).toContain('reqCap')
-  expect(gen_code).toContain('clear = /*#__PURE__*/ reqCap.bind(')
+describe('a nonempty todo list', () => {
+  let item
+  beforeAll(async () => {
+    expect(await api.list()).toEqual([])
+    item = await api.add('  first  ')
+    expect(item[api.TODO_TITLE]).toBe('first')
+    expect(item[api.TODO_DONE]).toBe(false)
+    expect(await api.list()).toHaveLength(1)
+  })
 
-  expect(await api.list()).toHaveLength(1)
-  const origin = 'http://127.0.0.1:3001'
-  for (const [path, method, hdr] of [
-    ['/captcha', 'POST', 'accept-language'],
-    ['/todo', 'PUT', 'accept-language, c']
-  ]) {
-    const preflight = await fetch(base + path, {
-      method: 'OPTIONS',
-      headers: {
-        Origin: origin,
-        'Access-Control-Request-Method': method,
-        'Access-Control-Request-Headers': hdr
-      }
+  test('toggle and typed business errors', async () => {
+    expect(await caught(api.add('   '))).toBe(api.TODO_ERR_EMPTY_TITLE)
+    expect(await api.toggle(item[api.TODO_ID])).toBe(true)
+    expect(await caught(api.toggle(999))).toBe(api.TODO_ERR_NOT_FOUND)
+  })
+
+  afterEach(() => {
+    captchaSet(SOLVE, null)
+  })
+
+  test('captcha POST challenge, reqCap codegen, and CORS preflight work end to end', async () => {
+    const entry_li = readdirSync(join(HERE, 'web', 'ui')).filter((name) =>
+      name.endsWith('.hix')
+    )
+    expect(entry_li).toEqual(['Todo.hix'])
+    const gen_code = readFileSync(
+      join(HERE, 'web', 'ui', 'Todo.hix', 'api.js'),
+      'utf8'
+    )
+    expect(gen_code).toContain('../hix/_.js')
+    expect(gen_code).toContain('clear = /*#__PURE__*/ reqCap.bind(')
+
+    expect(await api.list()).toHaveLength(1)
+    const origin = 'http://127.0.0.1:3001'
+    for (const [path, method, hdr] of [
+      ['/captcha', 'POST', 'accept-language'],
+      ['/todo', 'PUT', 'accept-language']
+    ]) {
+      const preflight = await fetch(base + path, {
+        method: 'OPTIONS',
+        headers: {
+          Origin: origin,
+          'Access-Control-Request-Method': method,
+          'Access-Control-Request-Headers': hdr
+        }
+      })
+      expect(preflight.status).toBe(204)
+      expect(preflight.headers.get('access-control-allow-origin')).toBe(origin)
+      expect(preflight.headers.get('access-control-allow-credentials')).toBe(
+        'true'
+      )
+      const allowed = preflight.headers
+        .get('access-control-allow-headers')
+        .toLowerCase()
+        .split(',')
+        .map((name) => name.trim())
+      expect(allowed).toContain(hdr)
+      expect(allowed).not.toContain('c')
+    }
+
+    const challenge = await fetch(base + '/captcha', {
+      method: 'POST',
+      headers: { Origin: origin },
+      credentials: 'include'
     })
-    expect(preflight.status).toBe(204)
-    expect(preflight.headers.get('access-control-allow-origin')).toBe(origin)
-    expect(preflight.headers.get('access-control-allow-credentials')).toBe(
+    expect(challenge.status).toBe(200)
+    expect(challenge.headers.get('access-control-allow-origin')).toBe(origin)
+    expect(challenge.headers.get('access-control-allow-credentials')).toBe(
       'true'
     )
-    const allowed = preflight.headers
-      .get('access-control-allow-headers')
-      .toLowerCase()
-    expect(allowed).toContain('accept-language')
-    if (hdr.split(',').some((h) => h.trim() === 'c')) {
-      expect(allowed).toContain('c')
-    }
-  }
+    expect(challenge.headers.get('content-type')).toBe(
+      'application/octet-stream'
+    )
+    const ch = CHALLENGE_D(new Uint8Array(await challenge.arrayBuffer()))
+    expect(ch[0]).toHaveLength(16)
+    expect(ch[1]).toBe(350)
+    expect(ch[2]).toBe(350)
+    expect(ch[3]).toHaveLength(2)
 
-  const challenge = await fetch(base + '/captcha', {
-    method: 'POST',
-    headers: { Origin: origin },
-    credentials: 'include'
-  })
-  expect(challenge.status).toBe(200)
-  expect(challenge.headers.get('access-control-allow-origin')).toBe(origin)
-  expect(challenge.headers.get('access-control-allow-credentials')).toBe('true')
-  expect(challenge.headers.get('content-type')).toBe('application/octet-stream')
-  const ch = CHALLENGE_D(new Uint8Array(await challenge.arrayBuffer()))
-  expect(ch[0]).toHaveLength(16)
-  expect(ch[1]).toBe(350)
-  expect(ch[2]).toBe(350)
-  expect(ch[3]).toHaveLength(2)
+    // An unset solver falls back to a PUT with no extensions returning State::Captcha.
+    const err = await caught(api.clear())
+    expect(statusOf(err)[ERR_STATE]).toBe(STATE_CAPTCHA)
+    const retry_ch = CHALLENGE_D(statusOf(err)[ERR_PAYLOAD])
+    expect(retry_ch[0]).toHaveLength(16)
+    expect(retry_ch[3]).toHaveLength(2)
 
-  // Unset ON_CAPTCHA falls back to a headerless PUT returning State::Captcha.
-  let err = null
-  try {
-    await api.clear()
-  } catch (caught) {
-    err = caught
-  }
-  expect(statusOf(err)[ERR_STATE]).toBe(STATE_CAPTCHA)
-  const retry_ch = CHALLENGE_D(statusOf(err)[ERR_PAYLOAD])
-  expect(retry_ch[0]).toHaveLength(16)
-  expect(retry_ch[3]).toHaveLength(2)
+    // Returning without calling submit aborts reqCap before any PUT.
+    captchaSet(SOLVE, async () => {})
+    expect((await caught(api.clear())).name).toBe('AbortError')
 
-  // Returning without calling submit aborts reqCap before any PUT.
-  set(ON_CAPTCHA, async () => {})
-  let aborted = null
-  try {
-    await api.clear()
-  } catch (caught) {
-    aborted = caught
-  }
-  expect(aborted.name).toBe('AbortError')
-
-  // Submitting wrong coordinates returns a fresh decodable Challenge in-place.
-  let in_place_ch = null
-  set(ON_CAPTCHA, async (_ch, _signal, submit) => {
-    const res = await submit(CLICK_E([ch[0], [[0, 0]]]))
-    expect(res).toBeInstanceOf(Uint8Array)
-    in_place_ch = CHALLENGE_D(res)
-  })
-  let canceled = null
-  try {
-    await api.clear()
-  } catch (caught) {
-    canceled = caught
-  } finally {
-    set(ON_CAPTCHA, null)
-  }
-  expect(canceled.name).toBe('AbortError')
-  expect(in_place_ch[0]).toHaveLength(16)
-  expect(in_place_ch[3]).toHaveLength(2)
-  expect(await api.list()).toHaveLength(1)
-}, 30_000)
+    // Submitting wrong coordinates returns a fresh decodable Challenge in-place.
+    let in_place_ch = null
+    captchaSet(SOLVE, async (_ch, _signal, submit) => {
+      const res = await submit(CLICK_E([ch[0], [[0, 0]]]))
+      expect(res).toBeInstanceOf(Uint8Array)
+      in_place_ch = CHALLENGE_D(res)
+    })
+    expect((await caught(api.clear())).name).toBe('AbortError')
+    expect(in_place_ch[0]).toHaveLength(16)
+    expect(in_place_ch[3]).toHaveLength(2)
+    expect(await api.list()).toHaveLength(1)
+  }, 30_000)
+})
 
 test('streaming yields in order', async () => {
   const got = []

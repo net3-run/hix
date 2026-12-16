@@ -1,15 +1,11 @@
 //! Output plan that rejects colliding paths before the first byte is written.
 
-use std::{
-  fs,
-  io::{ErrorKind, Result as IoResult},
-  path::Path,
-};
+use std::{fs, io::ErrorKind, path::Path};
 
 use ihash::{HashMap, HashSet, HashSetExt};
 
 use crate::{
-  SHARED_DIR,
+  HIX_SUFFIX, SHARED_DIR,
   err::{GenErr, GenResult},
   util,
 };
@@ -96,6 +92,22 @@ impl Plan {
   /// Writes every planned file and prunes stale generated files left behind by
   /// deleted routes or types without touching hand-written code.
   pub fn write(&self, rs_dir: &Path, js_dir: &Path) -> GenResult<()> {
+    // Fail before writing either tree if a destination belongs to the application.
+    for file in self.file_li.iter().filter(|file| file.tree == Tree::Js) {
+      let mut path = js_dir.to_path_buf();
+      path.extend(&file.seg_li);
+      match fs::symlink_metadata(&path) {
+        Err(err) if err.kind() == ErrorKind::NotFound => {}
+        Err(err) => return Err(GenErr::path(&path, err)),
+        Ok(meta) if meta.is_file() && util::is_generated_file(&path)? => {}
+        Ok(_) => {
+          return Err(GenErr::path(
+            &path,
+            "refusing to overwrite a hand-written file",
+          ));
+        }
+      }
+    }
     let mut rs_keep = HashSet::new();
     let mut js_keep = HashSet::new();
     for file in &self.file_li {
@@ -146,7 +158,6 @@ fn prune_rs(rs_dir: &Path, keep: &HashSet<String>) -> GenResult<()> {
 /// Removes stale `higen`-owned JS/DTS files in `js_dir` without touching
 /// component source files (`_.js`, `_.styl`, `i18n/`, `demo/`, etc.).
 fn prune_js(js_dir: &Path, keep: &HashSet<String>) -> GenResult<()> {
-  prune_js_pair(js_dir, "", keep)?;
   let entry_li = match fs::read_dir(js_dir) {
     Ok(entry_li) => entry_li,
     Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
@@ -155,51 +166,51 @@ fn prune_js(js_dir: &Path, keep: &HashSet<String>) -> GenResult<()> {
   for entry in entry_li {
     let entry = entry.map_err(|e| GenErr::path(js_dir, e))?;
     let path = entry.path();
-    if !path.is_dir() {
-      continue;
-    }
     let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
       continue;
     };
-    if name.starts_with('.') || matches!(name, "node_modules" | "dist" | "target" | "_demo") {
+    if !name.ends_with(HIX_SUFFIX)
+      || name.starts_with('.')
+      || !entry
+        .file_type()
+        .map_err(|err| GenErr::path(&path, err))?
+        .is_dir()
+    {
       continue;
     }
-    if name.eq_ignore_ascii_case(SHARED_DIR) {
-      prune_shared_dir(&path, name, keep)?;
+    let removed = if name.eq_ignore_ascii_case(SHARED_DIR) {
+      prune_shared_dir(&path, name, keep)?
     } else {
-      prune_js_pair(&path, name, keep)?;
+      prune_js_pair(&path, name, keep)?
+    };
+    if removed {
+      remove_if_empty(&path)?;
     }
-    let _ = remove_if_empty(&path);
   }
   Ok(())
 }
 
 /// Prunes `<dir>/api.js` and `<dir>/api.d.ts` when stale and `higen`-generated.
-fn prune_js_pair(dir: &Path, prefix: &str, keep: &HashSet<String>) -> GenResult<()> {
+fn prune_js_pair(dir: &Path, prefix: &str, keep: &HashSet<String>) -> GenResult<bool> {
+  let mut removed = false;
   for file_name in ["api.js", "api.d.ts"] {
-    let rel = if prefix.is_empty() {
-      file_name.to_owned()
-    } else {
-      format!("{prefix}/{file_name}")
-    };
+    let rel = format!("{prefix}/{file_name}");
     if keep.contains(&rel.to_ascii_lowercase()) {
       continue;
     }
     let path = dir.join(file_name);
-    if path.is_file() && util::is_generated_file(&path)? {
+    if path.is_file() && !path.is_symlink() && util::is_generated_file(&path)? {
       fs::remove_file(&path).map_err(|e| GenErr::path(&path, e))?;
+      removed = true;
     }
   }
-  Ok(())
+  Ok(removed)
 }
 
-/// Recursively removes stale generated `.js` / `.d.ts` files under the shared `api/` directory.
-fn prune_shared_dir(dir: &Path, rel_prefix: &str, keep: &HashSet<String>) -> GenResult<()> {
-  let entry_li = match fs::read_dir(dir) {
-    Ok(entry_li) => entry_li,
-    Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
-    Err(err) => return Err(GenErr::path(dir, err)),
-  };
+/// Recursively removes stale generated `.js` / `.d.ts` files under the shared `api.hix/` directory.
+fn prune_shared_dir(dir: &Path, rel_prefix: &str, keep: &HashSet<String>) -> GenResult<bool> {
+  let mut removed = false;
+  let entry_li = fs::read_dir(dir).map_err(|err| GenErr::path(dir, err))?;
   for entry in entry_li {
     let entry = entry.map_err(|e| GenErr::path(dir, e))?;
     let path = entry.path();
@@ -207,24 +218,30 @@ fn prune_shared_dir(dir: &Path, rel_prefix: &str, keep: &HashSet<String>) -> Gen
       continue;
     };
     let rel = format!("{rel_prefix}/{name}");
-    if path.is_dir() {
-      prune_shared_dir(&path, &rel, keep)?;
-      let _ = remove_if_empty(&path);
-    } else if (name.ends_with(".js") || name.ends_with(".d.ts"))
+    let ty = entry.file_type().map_err(|err| GenErr::path(&path, err))?;
+    if ty.is_dir() {
+      if prune_shared_dir(&path, &rel, keep)? {
+        remove_if_empty(&path)?;
+        removed = true;
+      }
+    } else if ty.is_file()
+      && !matches!(name, "_.js" | "_.d.ts")
+      && (name.ends_with(".js") || name.ends_with(".d.ts"))
       && !keep.contains(&rel.to_ascii_lowercase())
       && util::is_generated_file(&path)?
     {
       fs::remove_file(&path).map_err(|e| GenErr::path(&path, e))?;
+      removed = true;
     }
   }
-  Ok(())
+  Ok(removed)
 }
 
 /// Removes an empty directory cleanly (ignoring non-empty errors).
-fn remove_if_empty(dir: &Path) -> IoResult<()> {
-  let mut iter = fs::read_dir(dir)?;
-  if iter.next().is_none() {
-    fs::remove_dir(dir)?;
+fn remove_if_empty(dir: &Path) -> GenResult<()> {
+  match fs::remove_dir(dir) {
+    Ok(()) => Ok(()),
+    Err(err) if err.kind() == ErrorKind::DirectoryNotEmpty => Ok(()),
+    Err(err) => Err(GenErr::path(dir, err)),
   }
-  Ok(())
 }

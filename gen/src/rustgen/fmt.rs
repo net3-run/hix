@@ -229,13 +229,26 @@ impl<'a> FmtGen<'a> {
               .first()
               .ok_or_else(|| GenErr::new("Option missing inner type"))?;
             let inner = self.fmt_type(mod_idx, inner_ty, "__v", subst, "__b")?;
+            let option = self.import.add("core::option::Option");
+            // Only forward concrete helpers. Reference coercions still need the closure.
+            if subst.is_empty()
+              && matches!(inner_ty, Type::Path(_))
+              && let Some(helper) = inner.strip_suffix("(__b, __v)")
+              && helper
+                .strip_prefix("__fmt_t")
+                .is_some_and(|i| i.parse::<usize>().is_ok())
+            {
+              return Ok(format!(
+                "{buf_var}.opt_val({option}::as_ref({expr}), {helper})"
+              ));
+            }
             let pat = if contains_ident(&inner, "__v") {
               "__v"
             } else {
               "_"
             };
             Ok(format!(
-              "{buf_var}.opt_val(({expr}).as_ref(), |__b, {pat}| {inner})"
+              "{buf_var}.opt_val({option}::as_ref({expr}), |__b, {pat}| {inner})"
             ))
           }
           TyTarget::Vec => {

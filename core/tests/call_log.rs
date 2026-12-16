@@ -11,9 +11,10 @@ use hio_srv_mw::RealIp;
 use hio_test_http::{connect, listen, request};
 use hio_trait::DriverCfg;
 use hix::{
-  ApiErr, ArgBuf, CALL_TARGET, CallLi, Ctx, FrameTx, FuncMeta, LogArg, RpcHandler, RpcService,
-  SetCookie, State, decode_frame_li, is_sensitive_name,
+  ApiErr, ArgBuf, CALL_TARGET, Ctx, FrameTx, FuncMeta, LogArg, RpcHandler, RpcService, SetCookie,
+  State, decode_frame_li, is_sensitive_name,
 };
+use hix_test::{encode_batch, encode_call, sole_frame};
 use log::{Level, LevelFilter, Log, Metadata, Record, kv::Key};
 
 /// Captured log record fields on the calling thread.
@@ -67,34 +68,26 @@ impl Log for Capture {
   fn flush(&self) {}
 }
 
-fn init_capture(filter: LevelFilter) {
+fn with_capture(run: impl AsyncFnOnce(Rc<MockDriver>)) {
   INIT.get_or_init(|| {
     log::set_logger(&Capture).expect("capture logger installs once");
   });
-  log::set_max_level(filter);
+  log::set_max_level(LevelFilter::Info);
   RECORD_LI.with_borrow_mut(Vec::clear);
+  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
+  let exec = Executor::with_driver_clock(Rc::clone(&driver));
+  exec.block_on(run(driver));
 }
-
-type CallItem = (u32, u32, Vec<u8>);
 
 fn take_log_li() -> Vec<LogEntry> {
   RECORD_LI.with_borrow_mut(take)
 }
 
-fn encode_call_li(item_li: &[CallItem]) -> Vec<u8> {
-  let mut id_li = Vec::with_capacity(item_li.len());
-  let mut func_li = Vec::with_capacity(item_li.len());
-  let mut arg_li = Vec::with_capacity(item_li.len());
-  for (call_id, func_id, arg) in item_li {
-    id_li.push(*call_id);
-    func_li.push(*func_id);
-    arg_li.push(arg.clone());
+async fn settled_log_li() -> Vec<LogEntry> {
+  for _ in 0..8 {
+    yield_now().await;
   }
-  icode::encode(&CallLi {
-    id_li,
-    func_li,
-    arg_li,
-  })
+  take_log_li()
 }
 
 #[derive(Debug, icode::Encode, icode::Decode)]
@@ -104,11 +97,15 @@ struct LoginArg {
   blob: Vec<u8>,
 }
 
-fn fmt_login_arg(buf: &mut ArgBuf, v: &LoginArg) {
-  let mut s = buf.scope();
-  s.field("mail", |b| b.str_val(&v.mail));
-  s.redacted("pwd");
-  s.field("blob", |b| b.byte_val(&v.blob));
+fn log_login(tx: &FrameTx, v: &LoginArg) {
+  let mut buf = tx.arg_buf();
+  {
+    let mut s = buf.scope();
+    s.field("mail", |b| b.str_val(&v.mail));
+    s.redacted("pwd");
+    s.field("blob", |b| b.byte_val(&v.blob));
+  }
+  tx.set_arg_log(buf.finish());
 }
 
 fn fmt_str_item(buf: &mut ArgBuf, v: &String) {
@@ -177,9 +174,7 @@ impl RpcHandler for LogApi {
           }
         };
         if tx.wants_arg_eager("hix::auth") {
-          let mut buf = tx.arg_buf();
-          fmt_login_arg(&mut buf, &a0);
-          tx.set_arg_log(buf.finish());
+          log_login(&tx, &a0);
         }
         let ok = a0.pwd != "bad";
         if !ok && tx.wants_err_log("hix::auth") {
@@ -194,27 +189,21 @@ impl RpcHandler for LogApi {
         if tx.wants_arg_late("hix::auth", !ok)
           && let Ok(a0) = icode::decode::<LoginArg>(&arg)
         {
-          let mut buf = tx.arg_buf();
-          fmt_login_arg(&mut buf, &a0);
-          tx.set_arg_log(buf.finish());
+          log_login(&tx, &a0);
         }
       }
       2 => {
         if let Ok(a0) = icode::decode::<LoginArg>(&arg)
           && tx.wants_arg_eager("hix::auth")
         {
-          let mut buf = tx.arg_buf();
-          fmt_login_arg(&mut buf, &a0);
-          tx.set_arg_log(buf.finish());
+          log_login(&tx, &a0);
         }
         thread::sleep(Duration::from_millis(4));
         let _ = tx.ok(&"done".to_owned()).await;
         if tx.wants_arg_late("hix::auth", false)
           && let Ok(a0) = icode::decode::<LoginArg>(&arg)
         {
-          let mut buf = tx.arg_buf();
-          fmt_login_arg(&mut buf, &a0);
-          tx.set_arg_log(buf.finish());
+          log_login(&tx, &a0);
         }
       }
       3 => {
@@ -276,11 +265,8 @@ async fn send_rpc(
 
 #[test]
 fn unary_call_logs_name_args_redaction_and_real_ip() {
-  init_capture(LevelFilter::Info);
-  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
-  let exec = Executor::with_driver_clock(Rc::clone(&driver));
-  exec.block_on(async move {
-    let body = encode_call_li(&[(
+  with_capture(async |driver| {
+    let body = encode_call(
       1,
       1,
       icode::encode(&LoginArg {
@@ -288,13 +274,10 @@ fn unary_call_logs_name_args_redaction_and_real_ip() {
         pwd: "secret-password".to_owned(),
         blob: vec![0u8; 4096],
       }),
-    )]);
+    );
     let resp = send_rpc(&driver, RpcService::new(LogApi), &body).await;
     assert_eq!(resp.status, 200);
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1, "log_li: {log_li:?}");
     let entry = &log_li[0];
     assert_eq!(entry.level, Level::Info);
@@ -315,12 +298,9 @@ fn unary_call_logs_name_args_redaction_and_real_ip() {
 
 #[test]
 fn on_error_or_slow_and_never_policies_behave_as_configured() {
-  init_capture(LevelFilter::Info);
-  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
-  let exec = Executor::with_driver_clock(Rc::clone(&driver));
-  exec.block_on(async move {
+  with_capture(async |driver| {
     // 1. Fast Ok with OnErrorOrSlow omits arguments.
-    let ok_body = encode_call_li(&[(
+    let ok_body = encode_call(
       1,
       1,
       icode::encode(&LoginArg {
@@ -328,15 +308,12 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
         pwd: "good".to_owned(),
         blob: vec![1, 2],
       }),
-    )]);
+    );
     let svc = RpcService::new(LogApi)
       .with_log_arg(LogArg::OnErrorOrSlow)
       .with_slow_threshold(Some(Duration::from_millis(3)));
     let _ = send_rpc(&driver, svc, &ok_body).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Info);
     assert!(
@@ -346,7 +323,7 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
     );
 
     // 2. Business error with OnErrorOrSlow re-decodes and logs arguments.
-    let err_body = encode_call_li(&[(
+    let err_body = encode_call(
       2,
       1,
       icode::encode(&LoginArg {
@@ -354,13 +331,10 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
         pwd: "bad".to_owned(),
         blob: vec![1, 2, 3],
       }),
-    )]);
+    );
     let svc = RpcService::new(LogApi).with_log_arg(LogArg::OnErrorOrSlow);
     let _ = send_rpc(&driver, svc, &err_body).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Warn);
     assert!(
@@ -375,7 +349,7 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
     let svc = RpcService::new(LogApi)
       .with_log_arg(LogArg::OnErrorOrSlow)
       .with_slow_threshold(Some(Duration::from_millis(2)));
-    let slow_body = encode_call_li(&[(
+    let slow_body = encode_call(
       3,
       2,
       icode::encode(&LoginArg {
@@ -383,12 +357,9 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
         pwd: "pw".to_owned(),
         blob: vec![],
       }),
-    )]);
+    );
     let _ = send_rpc(&driver, svc, &slow_body).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Warn);
     assert_eq!(log_li[0].slow, Some(true));
@@ -403,10 +374,7 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
     // 4. Never policy skips arguments even on error.
     let svc = RpcService::new(LogApi).with_log_arg(LogArg::Never);
     let _ = send_rpc(&driver, svc, &err_body).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Warn);
     assert!(
@@ -419,10 +387,7 @@ fn on_error_or_slow_and_never_policies_behave_as_configured() {
 
 #[test]
 fn decode_miss_func_and_batch_errors_are_logged() {
-  init_capture(LevelFilter::Info);
-  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
-  let exec = Executor::with_driver_clock(Rc::clone(&driver));
-  exec.block_on(async move {
+  with_capture(async |driver| {
     // Empty body -> batch error.
     let _ = send_rpc(&driver, RpcService::new(LogApi), &[]).await;
     let log_li = take_log_li();
@@ -437,12 +402,9 @@ fn decode_miss_func_and_batch_errors_are_logged() {
     );
 
     // Bad arg bytes -> ArgsInvalid.
-    let bad_arg = encode_call_li(&[(1, 1, vec![0xff, 0xff])]);
+    let bad_arg = encode_call(1, 1, vec![0xff, 0xff]);
     let _ = send_rpc(&driver, RpcService::new(LogApi), &bad_arg).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Warn);
     assert!(
@@ -452,12 +414,9 @@ fn decode_miss_func_and_batch_errors_are_logged() {
     );
 
     // Unknown func_id -> MissFunc.
-    let miss = encode_call_li(&[(1, 999, Vec::new())]);
+    let miss = encode_batch(&[999]);
     let _ = send_rpc(&driver, RpcService::new(LogApi), &miss).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1);
     assert_eq!(log_li[0].level, Level::Warn);
     assert!(
@@ -470,23 +429,16 @@ fn decode_miss_func_and_batch_errors_are_logged() {
 
 #[test]
 fn unary_timeout_releases_head_barrier_and_logs_warn() {
-  init_capture(LevelFilter::Info);
-  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
-  let exec = Executor::with_driver_clock(Rc::clone(&driver));
-  exec.block_on(async move {
-    let body = encode_call_li(&[(1, 4, Vec::new())]);
+  with_capture(async |driver| {
+    let body = encode_batch(&[4]);
     let svc = RpcService::new(LogApi).with_call_timeout(Some(Duration::from_millis(5)));
     let resp = send_rpc(&driver, svc, &body).await;
     assert_eq!(resp.status, 200);
-    let frame_li = decode_frame_li(&resp.body).expect("frames");
-    assert_eq!(frame_li.len(), 1);
-    assert_eq!(frame_li[0].call_id, 1);
-    assert_eq!(frame_li[0].state, State::Timeout);
+    let frame = sole_frame(&resp);
+    assert_eq!(frame.call_id, 1);
+    assert_eq!(frame.state, State::Timeout);
 
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1, "log_li: {log_li:?}");
     assert_eq!(log_li[0].level, Level::Warn);
     assert_eq!(log_li[0].limit_ms, Some(5));
@@ -500,46 +452,26 @@ fn unary_timeout_releases_head_barrier_and_logs_warn() {
 
 #[test]
 fn stream_logs_every_frame_in_readable_format_and_respects_toggle() {
-  init_capture(LevelFilter::Info);
-  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
-  let exec = Executor::with_driver_clock(Rc::clone(&driver));
-  exec.block_on(async move {
-    let body = encode_call_li(&[(1, 3, Vec::new())]);
+  with_capture(async |driver| {
+    let body = encode_batch(&[3]);
     let resp = send_rpc(&driver, RpcService::new(LogApi), &body).await;
     assert_eq!(resp.status, 200);
     let frame_li = decode_frame_li(&resp.body).expect("frames");
     assert_eq!(frame_li.len(), 4);
 
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(
       log_li.len(),
       4,
       "expected 3 frames + 1 summary, got: {log_li:?}"
     );
-    assert!(
-      log_li[0]
-        .msg
-        .starts_with(r#"chat::stream frame#1 "alpha" +"#),
-      "{}",
-      log_li[0].msg
-    );
-    assert!(
-      log_li[1]
-        .msg
-        .starts_with(r#"chat::stream frame#2 "beta" +"#),
-      "{}",
-      log_li[1].msg
-    );
-    assert!(
-      log_li[2]
-        .msg
-        .starts_with(r#"chat::stream frame#3 "gamma" +"#),
-      "{}",
-      log_li[2].msg
-    );
+    for (entry, prefix) in log_li.iter().zip([
+      r#"chat::stream frame#1 "alpha" +"#,
+      r#"chat::stream frame#2 "beta" +"#,
+      r#"chat::stream frame#3 "gamma" +"#,
+    ]) {
+      assert!(entry.msg.starts_with(prefix), "{}", entry.msg);
+    }
     assert_eq!(log_li[0].file.as_deref(), Some("src/api/chat.rs"));
     assert_eq!(log_li[0].line, Some(15));
     assert!(log_li[0].byte.is_some_and(|b| b > 0));
@@ -556,10 +488,7 @@ fn stream_logs_every_frame_in_readable_format_and_respects_toggle() {
     // Disabling per-frame logs leaves only the terminal summary.
     let svc = RpcService::new(LogApi).with_log_stream_frame(false);
     let _ = send_rpc(&driver, svc, &body).await;
-    for _ in 0..8 {
-      yield_now().await;
-    }
-    let log_li = take_log_li();
+    let log_li = settled_log_li().await;
     assert_eq!(log_li.len(), 1, "log_li: {log_li:?}");
     assert_eq!(log_li[0].item, Some(3));
     assert!(log_li[0].msg.starts_with("chat::stream() stream_end "));
@@ -568,10 +497,7 @@ fn stream_logs_every_frame_in_readable_format_and_respects_toggle() {
 
 #[test]
 fn cancel_on_close_aborts_stalled_stream_and_logs_warn() {
-  init_capture(LevelFilter::Info);
-  let (driver, _wake) = MockDriver::new(&DriverCfg::new()).expect("driver");
-  let exec = Executor::with_driver_clock(Rc::clone(&driver));
-  exec.block_on(async move {
+  with_capture(async |driver| {
     let (listener, addr) = listen(&driver);
     let flag = ShutdownFlag::new();
     let app = Router::new().put("/rpc", RpcService::new(LogApi).with_cancel_on_close(true));
@@ -581,23 +507,26 @@ fn cancel_on_close_aborts_stalled_stream_and_logs_warn() {
     let task = spawn_local(async move { srv.serve(app).await });
 
     let mut client = connect(&driver, addr).await;
-    let body = encode_call_li(&[(1, 5, Vec::new())]);
+    let body = encode_batch(&[5]);
     client.send(&request("PUT", "/rpc", "x", &[], &body)).await;
     let head_bytes = client.recv_head().await;
     assert!(!head_bytes.is_empty());
     sleep(Duration::from_millis(2)).await;
     drop(client);
+    let mut aborted = false;
     for _ in 0..64 {
-      if take_log_li().into_iter().any(|e| e.msg.contains("aborted")) {
-        flag.set();
-        let _ = task.await;
-        return;
+      if take_log_li()
+        .into_iter()
+        .any(|e| e.level == Level::Warn && e.msg.contains("aborted"))
+      {
+        aborted = true;
+        break;
       }
       sleep(Duration::from_millis(2)).await;
     }
     flag.set();
     let _ = task.await;
-    panic!("expected aborted stream log after client close");
+    assert!(aborted, "expected aborted stream log after client close");
   });
 }
 

@@ -14,7 +14,7 @@ use self::{
   ts::type_dts_one,
 };
 use crate::{
-  SHARED_DIR,
+  HIX_SUFFIX, SHARED_DIR,
   err::{GenErr, GenResult},
   plan::Plan,
   schema::{ApiIr, ArgMode, Schema},
@@ -138,6 +138,8 @@ const RESERVED_LI: &[&str] = &[
 
 /// Cross-route sharing partition used by codec, route, and declaration emitters.
 struct JsLayout<'a> {
+  icode_pkg: &'a str,
+  hix_js: &'a str,
   ir: &'a ApiIr,
   node_li: &'a [Node],
   alias_of: &'a [Option<usize>],
@@ -285,7 +287,7 @@ fn count_dir_sub(
   }
 
   // Non-shared codecs + route synthetic call slots contribute +1 per unique key per route,
-  // so single-route combinators remain inlined inside `<Comp>/api.js` rather than leaking to `_e/_d`.
+  // so single-route combinators remain inlined inside `<Comp>.hix/api.js` rather than leaking to `_e/_d`.
   for (local_canon_set, slot_li) in route_local_canon_li.iter().zip(route_slot_li) {
     let mut route_seen = HashSet::new();
     for &canon_idx in local_canon_set {
@@ -396,19 +398,6 @@ pub fn emit(
   func_map: &HashMap<String, u32>,
 ) -> GenResult<()> {
   let db = &ir.db;
-  for route in &ir.route_li {
-    if route.name == "root" {
-      continue;
-    }
-    let comp_dir = pascal(&route.name);
-    if comp_dir.eq_ignore_ascii_case(SHARED_DIR) {
-      return Err(GenErr::new(format!(
-        "route `{}` maps to component directory `{comp_dir}`, which collides with shared directory `{SHARED_DIR}`",
-        route.name
-      )));
-    }
-  }
-
   let node_li = db
     .inst_li
     .iter()
@@ -528,6 +517,7 @@ pub fn emit(
   let route_local_enc = local_canon_filter(route_enc_canon, &shared_enc_canon_set);
   let route_local_dec = local_canon_filter(route_dec_canon, &shared_dec_canon_set);
 
+  let icode_pkg = cfg.icode_pkg.trim_end_matches('/');
   let enc_shared_map = emit_dir_shared(
     plan,
     SharedDirIn {
@@ -539,7 +529,7 @@ pub fn emit(
       slot_li: &route_enc_slot_li,
       local_canon_li: &route_local_enc,
       shared_canon_set: &shared_enc_canon_set,
-      pkg: &cfg.icode_pkg,
+      pkg: icode_pkg,
     },
   )?;
   let dec_shared_map = emit_dir_shared(
@@ -553,11 +543,11 @@ pub fn emit(
       slot_li: &route_dec_slot_li,
       local_canon_li: &route_local_dec,
       shared_canon_set: &shared_dec_canon_set,
-      pkg: &cfg.icode_pkg,
+      pkg: icode_pkg,
     },
   )?;
 
-  // Emit shared type declarations & numeric index constants under `api/`.
+  // Emit shared type declarations & numeric index constants under `api.hix/`.
   for &idx in &idx_li {
     if !shared_type_set.contains(&idx) {
       continue;
@@ -569,8 +559,10 @@ pub fn emit(
     plan.js(dts_seg_li, dts_text)?;
   }
 
-  // Emit `<Comp>/api.js` and `<Comp>/api.d.ts` (or `api.js` / `api.d.ts` for root).
+  // Emit `<Comp>.hix/api.js` and `<Comp>.hix/api.d.ts`.
   let layout = JsLayout {
+    icode_pkg,
+    hix_js: &cfg.hix_js,
     ir,
     node_li: &node_li,
     alias_of: &alias_of,
@@ -581,11 +573,14 @@ pub fn emit(
     dec_shared_map: &dec_shared_map,
   };
   for (r_idx, route) in ir.route_li.iter().enumerate() {
-    let from_dir_li = if route.name == "root" {
-      Vec::new()
-    } else {
-      vec![pascal(&route.name)]
-    };
+    let comp_dir = format!("{}{HIX_SUFFIX}", pascal(&route.name));
+    if comp_dir.eq_ignore_ascii_case(SHARED_DIR) {
+      return Err(GenErr::new(format!(
+        "route `{}` maps to component directory `{comp_dir}`, which collides with shared directory `{SHARED_DIR}`",
+        route.name
+      )));
+    }
+    let from_dir_li = vec![comp_dir];
     let mut local_type_li = route_type_li[r_idx]
       .iter()
       .copied()
@@ -599,7 +594,7 @@ pub fn emit(
         .then_with(|| ia.name.cmp(&ib.name))
     });
 
-    let js_text = route_js(route, &from_dir_li, &local_type_li, &layout, func_map, cfg)?;
+    let js_text = route_js(route, &from_dir_li, &local_type_li, &layout, func_map)?;
     let dts_text = route_dts(route, &from_dir_li, &local_type_li, &layout)?;
 
     let mut js_seg = from_dir_li.clone();

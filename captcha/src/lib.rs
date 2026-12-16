@@ -4,6 +4,6 @@ mod captcha;
 #[cfg(feature = "verify")]
 mod verify;
 
-pub use self::captcha::{CAPTCHA_HEADER, CaptchaToken};
+pub use self::captcha::CaptchaToken;
 #[cfg(feature = "verify")]
 pub use self::verify::{CAPTCHA_PATH, Captcha, CaptchaLayer};

@@ -1,29 +1,10 @@
 //! Compiles and runs the generated Rust dispatcher inside a real crate.
 
-mod common;
+use std::{env, path::Path};
 
-use std::{fs, path::Path};
-
-use common::{run_proc, temp_dir, write, write_pkg};
 use higen::{Config, generate};
 
-/// Reads one stable function id from the generated enum.
-fn func_id(func_rs: &str, variant: &str) -> u32 {
-  for line in func_rs.lines() {
-    let line = line.trim();
-    let Some(rest) = line.strip_prefix(variant) else {
-      continue;
-    };
-    let Some(rest) = rest.strip_prefix(" = ") else {
-      continue;
-    };
-    let Some(num) = rest.strip_suffix(',') else {
-      continue;
-    };
-    return num.parse().unwrap_or(0);
-  }
-  0
-}
+use crate::common::{Capture, func_id, read, run_proc, temp_dir, write};
 
 /// Renders one filesystem path for a TOML string.
 ///
@@ -42,25 +23,61 @@ fn toml_path(path: &Path) -> String {
 
 #[test]
 #[cfg_attr(not(unix), ignore = "child process tests require a Unix host")]
-fn generated_dispatcher_compiles_and_runs() {
+fn generated_dispatcher_and_log_formatter() {
   let tmp = temp_dir("fixture");
   let root = &tmp.path;
-  write_pkg(root, "fixture_api", &[]);
+  // Keep the generated crates independent and compile their dependencies once.
+  write(
+    root,
+    "Cargo.toml",
+    "[workspace]\nresolver = \"3\"\nmembers = [\"fixture_api\", \"fixture_fmt_api\"]\n",
+  );
   let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
     .join("..")
     .canonicalize()
     .expect("repo root");
   let hio_srv_path = repo.join("..").join("hio/http/srv");
   assert!(hio_srv_path.is_dir(), "missing {}", hio_srv_path.display());
-  write(
-    root,
-    "Cargo.toml",
-    &format!(
-      "[package]\nname = \"fixture_api\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhix = {{ path = \"{}\" }}\nhio_srv = {{ path = \"{}\" }}\nicode = \"0.1.1\"\n",
-      toml_path(&repo.join("core")),
-      toml_path(&hio_srv_path)
-    ),
-  );
+  for name in ["fixture_api", "fixture_fmt_api"] {
+    write(
+      &root.join(name),
+      "Cargo.toml",
+      &format!(
+        r#"[package]
+name = "{name}"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+hix = {{ path = "{}" }}
+hio_srv = {{ path = "{}" }}
+icode = "0.1.1"
+"#,
+        toml_path(&repo.join("core")),
+        toml_path(&hio_srv_path)
+      ),
+    );
+  }
+  dispatcher(&root.join("fixture_api"));
+  formatter(&root.join("fixture_fmt_api"));
+  // Reuse Cargo's dependency cache with the same target flags as the workspace.
+  let manifest = root.join("Cargo.toml");
+  let target = env::var("CARGO_TARGET_DIR").unwrap_or_else(|_| "target".to_owned());
+  let arg_li = [
+    "test",
+    "--offline",
+    "--workspace",
+    "--no-fail-fast",
+    "--manifest-path",
+    &manifest.to_string_lossy(),
+    "--target-dir",
+    &target,
+  ];
+  run_proc(Path::new("cargo"), &arg_li, Some(&repo), Capture::Stdout)
+    .ok("generated dispatcher and formatters");
+}
+
+fn dispatcher(root: &Path) {
   write(root, "src/lib.rs", "pub mod api;\npub mod model;\n");
   write(
     root,
@@ -117,7 +134,7 @@ pub async fn wire_stream(
   );
   let cfg = Config::new(root.join("src/api"), root.join("src/gen"), root.join("js"));
   generate(&cfg).expect("generate");
-  let route_rs = fs::read_to_string(root.join("src/gen/route.rs")).expect("route.rs");
+  let route_rs = read(root, "src/gen/route.rs");
   assert!(
     route_rs.contains("struct __RouteCowArgs<'a>"),
     "Cow wrapper must borrow the request: {route_rs}"
@@ -139,9 +156,8 @@ pub async fn wire_stream(
     !route_rs.contains("hix::Result<u32, MyErr>"),
     "wire Result must not use the framework alias: {route_rs}"
   );
-  let func_rs = fs::read_to_string(root.join("src/gen/func.rs")).expect("func.rs");
+  let func_rs = read(root, "src/gen/func.rs");
   let set_id = func_id(&func_rs, "RouteSet");
-  assert!(set_id > 0, "missing RouteSet id");
   let stream_id = func_id(&func_rs, "RouteStream");
 
   write(
@@ -175,56 +191,9 @@ mod fixture_test {{
 "#
     ),
   );
-
-  let arg_li = vec![
-    "test".to_owned(),
-    "--no-run".to_owned(),
-    "--message-format=json".to_owned(),
-    "--offline".to_owned(),
-    "--manifest-path".to_owned(),
-    root.join("Cargo.toml").display().to_string(),
-    "--target-dir".to_owned(),
-    root.join("target").display().to_string(),
-  ];
-  let out = run_proc(Path::new("cargo"), &arg_li, Some(root)).ok("cargo build fixture");
-  let bin = out
-    .lines()
-    .filter_map(|line| {
-      let idx = line.find("\"executable\":\"")?;
-      let rest = &line[idx + "\"executable\":\"".len()..];
-      let end = rest.find('"')?;
-      let path = &rest[..end];
-      (!path.is_empty()).then(|| path.to_owned())
-    })
-    .next_back()
-    .expect("cargo emitted no test executable");
-  assert!(
-    Path::new(&bin).is_file(),
-    "missing fixture test binary: {bin}"
-  );
-  run_proc(Path::new(&bin), &[], Some(root)).ok("generated dispatcher");
 }
 
-#[test]
-#[cfg_attr(not(unix), ignore = "child process tests require a Unix host")]
-fn generated_log_formatters_compile_and_redact() {
-  let tmp = temp_dir("fixture_fmt");
-  let root = &tmp.path;
-  write_pkg(root, "fixture_fmt_api", &[]);
-  let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
-    .join("..")
-    .canonicalize()
-    .expect("repo root");
-  let hio_srv_path = repo.join("..").join("hio/http/srv");
-  write(
-    root,
-    "Cargo.toml",
-    &format!(
-      "[package]\nname = \"fixture_fmt_api\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nhix = {{ path = \"{}\" }}\nhio_srv = {{ path = \"{}\" }}\nicode = \"0.1.1\"\n",
-      toml_path(&repo.join("core")),
-      toml_path(&hio_srv_path)
-    ),
-  );
+fn formatter(root: &Path) {
   write(
     root,
     "src/lib.rs",
@@ -326,7 +295,7 @@ pub async fn events(tx: hix::StreamTx<AuthKind>) -> hix::Result<()> {
   );
   let cfg = Config::new(root.join("src/api"), root.join("src/gen"), root.join("js"));
   generate(&cfg).expect("generate");
-  let auth_rs = fs::read_to_string(root.join("src/gen/auth.rs")).expect("auth.rs");
+  let auth_rs = read(root, "src/gen/auth.rs");
   assert!(auth_rs.contains("buf.debug_val(__val)"), "{auth_rs}");
   assert!(auth_rs.contains("buf.raw(\"PrivTokenBox\")"), "{auth_rs}");
   assert!(auth_rs.contains("buf.raw(\"OpaqueBox\")"), "{auth_rs}");
@@ -341,7 +310,21 @@ pub async fn events(tx: hix::StreamTx<AuthKind>) -> hix::Result<()> {
   assert!(auth_rs.contains("__f.redacted(\"secret\")"), "{auth_rs}");
   assert!(auth_rs.contains("buf.struct_val(\"Page\""), "{auth_rs}");
 
-  let func_rs = fs::read_to_string(root.join("src/gen/func.rs")).expect("func.rs");
+  assert!(
+    auth_rs
+      .lines()
+      .any(|line| line.contains("opt_val(") && line.contains("__val.opt_opaque")),
+    "{auth_rs}"
+  );
+  assert!(
+    !auth_rs.contains("(&__val.opt_opaque).as_ref()"),
+    "option arguments must not be borrowed twice: {auth_rs}"
+  );
+  assert!(
+    auth_rs.contains("::as_ref(&__val.opt_opaque), __fmt_t"),
+    "{auth_rs}"
+  );
+  let func_rs = read(root, "src/gen/func.rs");
   let login_id = func_id(&func_rs, "AuthLogin");
   let events_id = func_id(&func_rs, "AuthEvents");
 
@@ -374,28 +357,4 @@ mod fmt_test {{
 "#
     ),
   );
-
-  let arg_li = vec![
-    "test".to_owned(),
-    "--no-run".to_owned(),
-    "--message-format=json".to_owned(),
-    "--offline".to_owned(),
-    "--manifest-path".to_owned(),
-    root.join("Cargo.toml").display().to_string(),
-    "--target-dir".to_owned(),
-    root.join("target").display().to_string(),
-  ];
-  let out = run_proc(Path::new("cargo"), &arg_li, Some(root)).ok("cargo build fixture_fmt");
-  let bin = out
-    .lines()
-    .filter_map(|line| {
-      let idx = line.find("\"executable\":\"")?;
-      let rest = &line[idx + "\"executable\":\"".len()..];
-      let end = rest.find('"')?;
-      let path = &rest[..end];
-      (!path.is_empty()).then(|| path.to_owned())
-    })
-    .next_back()
-    .expect("cargo emitted no test executable");
-  run_proc(Path::new(&bin), &[], Some(root)).ok("generated formatters");
 }

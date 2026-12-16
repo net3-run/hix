@@ -6,9 +6,7 @@ use std::rc::Rc;
 use captcha_verify::{Captcha as VerifyEngine, Error as VerifyErr, Seed, Store};
 use hio_http_base::vocab::{Method, StatusCode};
 use hio_srv::{Ctx as SrvCtx, Layer, Response, Service};
-use hix::{ApiErr, Ctx, Extract, Result, State};
-
-use crate::captcha::CaptchaToken;
+use hix::{ApiErr, Ctx, ExtraKind, Extract, Result, State};
 
 /// Default router path handling click CAPTCHA challenge generation on `POST`.
 pub const CAPTCHA_PATH: &str = "/captcha";
@@ -44,20 +42,17 @@ impl<S: Store> CaptchaBackend for VerifyEngine<S> {
   }
 }
 
-/// Verified click CAPTCHA guard extracted from the `c` retry header.
-///
-/// A malformed `c` header (invalid base64url) fails extraction with [`State::ArgsInvalid`];
-/// a missing, undecodable, expired or wrong click answer fails with [`State::Captcha`]
-/// carrying a fresh icode-encoded [`captcha_verify::Challenge`].
+/// Verifies the binary click answer on a single RPC call.
+/// An absent, malformed, expired or incorrect answer returns [`State::Captcha`]
+/// with a fresh icode-encoded [`captcha_verify::Challenge`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Captcha;
 
 impl Extract for Captcha {
   async fn from_ctx(ctx: &Ctx) -> Result<Self> {
-    let token = ctx.extract::<CaptchaToken>().await?;
     let backend = ctx.shared::<Backend>().ok_or(State::Internal)?;
-    if let Some(raw) = token.0.as_deref() {
-      match backend.verify_raw(raw).await {
+    if let Some(answer) = ctx.extra(ExtraKind::CaptchaAnswer) {
+      match backend.verify_raw(&answer.data).await {
         Ok(()) => return Ok(Self),
         Err(State::Captcha) => {}
         Err(state) => return Err(state.into()),

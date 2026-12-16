@@ -44,3 +44,11 @@ rustflags = [
 # feature" warning that is slated to become a hard error.
 [target.'cfg(all(target_arch = "aarch64", not(target_os = "none")))']
 rustflags = ["-C", "target-feature=+aes,+sha2,+neon"]
+
+# Keep the default CAPTCHA rounds, full-size raster and real WebP encoding
+# within the test budget. All test-profile checks stay enabled.
+[profile.test.package.captcha_verify]
+opt-level = 2
+
+[profile.test.package.zenwebp]
+opt-level = 2

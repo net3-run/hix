@@ -2,7 +2,7 @@
 
 [![English](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/en.svg)](https://atomgit.com/net3/hio_api/blob/main/gen/README.md) [![Simplified Chinese](https://fastly.jsdelivr.net/npm/@i18n.site/svg@2.2.2/zh.svg)](https://atomgit.com/net3/hio_api/blob/main/gen/i18n/zh/README.md)
 
-# hio_api_gen
+# higen
 
 面向 hio API 技术栈的零宏扫描与代码生成工具。
 
@@ -10,24 +10,33 @@
 
 ## 安装
 
+用 WebC CLI 将纯 JS 组件 `hix` 加入前端项目。`@i18n.site/icode` 只负责编解码。
+
 ```sh
 cargo install --path gen
+bun i @i18n.site/icode
+webc add hix -o web/ui
 ```
 
 ## 使用
 
 ```sh
-hio-api-gen src/api --rs src/gen --js web/src/api
+higen . -j web/ui --bigint-type Exact64
 ```
 
-参数：
+- 位置参数可以是服务包目录或 `src/api`。生成器查找对应的 Cargo.toml，在 `src/gen` 输出分发器和函数编号。
+- `-j` 或 `--js` 指定前端组件目录。
+- `--icode-pkg` 指定 `encode.js`、`decode.js` 的包名或路径，默认使用 `@i18n.site/icode`。
+- `--hix-js` 指定 RPC 客户端入口，默认值为 `./hix/_.js`。以 `./` 或 `../` 开头的路径相对于 `--js` 输出根目录解析，裸模块名按原样导入。
+- `--bigint-type` 指定使用完整 64 位整数的类型别名，可重复指定或用逗号分隔。示例中的 `type Exact64 = u64` 会生成 bigint。普通编号走 number 时，应用应在两端检查安全整数范围。
 
-- `<api_dir>`：包含 `mod.rs` 或 `lib.rs` 的目录；其下每个公开子模块映射到一个路由组。
-- `--rs`：`func.rs`、`mod.rs` 及按路由生成的分发器文件的输出目录。
-- `--js`：编解码模块、常量及 `.d.ts` 声明文件的输出目录。
-- `--runtime`：前端运行时的导入路径，默认为 `./_.js`。
-- `--icode-pkg`：前端 icode 运行时的包名或源码路径，默认为 `@i18n.site/icode`。
-- `--bigint-type`：映射到 `u64n` 或 `i64n` BigInt 编解码的类型别名；可重复传入或用逗号分隔。
+上例会生成 `web/ui/Todo.hix/api.js` 等路由模块，统一从 `../hix/_.js` 导入请求函数。站点初始化时也应引用同一个 `web/ui/hix/_.js`。
+
+使用自定义客户端时，可传入 `--hix-js ./client.js` 指向 `web/ui/client.js`，也可传入 `--hix-js @example/rpc`。生成器只导入该路由用到的具名函数，遇到同名接口或参数会自动设置别名。
+
+自定义入口还需导出 TypeScript 类型 `ReqOptLi`。生成的 `api.d.ts` 从同一入口通过 `import type` 引用该类型，末尾的 `opt_li` 参数即可使用客户端支持的取消信号、请求头和 `REQ_EXTRA_LI` 二进制扩展。若业务类型也叫 `ReqOptLi`，生成器只给客户端类型设置别名。
+
+日志格式化器按引用读取可选参数，使用 `Option::as_ref` 取得内部值，避免为字段生成重复借用。具体类型的可选字段直接复用已生成的格式化函数。参数是否可选、编码和函数编号不受影响。
 
 ## 扫描约定
 
@@ -74,14 +83,12 @@ hio-api-gen src/api --rs src/gen --js web/src/api
 
 ## 前端产物
 
-前端产物与 `icode.js` 一一对应：
+- 每个路由生成 `<组件名>.hix/api.js` 和 `api.d.ts`。根路由写入 `Root.hix/`。
+- 普通调用导入 `req`，流式调用导入 `stream`。需要验证码时，分别改用 `reqCap` 和 `streamCap`。
+- 函数编号、参数编码器、结果和错误解码器由生成器绑定。单路由使用的编解码器直接内联，跨路由复用的定义放入 `api.hix/`，路由名不能与该目录重名。
+- 字段索引和枚举编号导出为数字常量。类型声明保留命名元组、联合类型和 Rust 文档注释。
 
-- 重复的复合表达式会被提取到 `_e.js` 和 `_d.js` 中，并标记 `/*#__PURE__*/`；同一命名空间中传输格式相同的类型会直接重新导出首个编解码器。
-- 每个命名类型会生成 `<Name>E.js` 和 `<Name>D.js`。
-- 结构体字段索引以 `export const Name = { field: 0 }` 的形式导出；枚举变体编号以类似方式导出。
-- 每个路由生成 `<route>.js`，从 `--runtime` 导入 `req` 和 `stream`，并绑定函数编号、输入编码器、结果解码器和错误解码器。
-- `ty.d.ts` 中声明结构体的命名元组、只读索引常量、枚举联合类型以及携带载荷的变体。
-- `///` 文档注释会被保留到 JS 和 `.d.ts` 中，并转换为 JSDoc。
+将手写的接入逻辑放在同目录的 `_.js` 中。例如 `Captcha.hix/_.js` 从 `./api.js` 导入生成的函数，再注入 `Captcha` 组件。生成器只清理 `.hix/` 目录中带生成标记的过期产物，保留手写的 `_.js`、`_.d.ts` 和组件源文件。目标路径已有手写文件时，生成器会在写入前报错。
 
 ## 限制
 

@@ -66,7 +66,7 @@ pub async fn captcha(
   Ok(format!("ok:{tag}:{hex}"))
 }
 
-/// Triggers reactive `State::Captcha` when invoked without a pre-attached `c` header.
+/// Triggers reactive `State::Captcha` when invoked without a binary proof.
 pub async fn captcha_lazy(ctx: &Ctx, tag: String) -> Result<String, BizErr> {
   let token = ctx.extract::<hix_captcha::CaptchaToken>().await?;
   let Some(raw) = (*token).as_ref() else {

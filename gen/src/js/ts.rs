@@ -19,8 +19,6 @@ pub(super) const TS_GLOBAL_LI: &[&str] = &[
   "Promise",
   "AsyncIterable",
   "AsyncGenerator",
-  "AbortSignal",
-  "ReadonlyArray",
 ];
 
 /// Type rendering context shared by declaration emitters.
@@ -207,7 +205,7 @@ pub(super) fn ref_name_pick(
   out
 }
 
-/// Relative `.js` import specifier for one shared type declaration module under `api/`.
+/// Relative `.js` import specifier for one shared type declaration module under `api.hix/`.
 pub(super) fn shared_type_import_path(
   ir: &ApiIr,
   from_dir_li: &[String],
@@ -221,7 +219,7 @@ pub(super) fn shared_type_import_path(
   )
 }
 
-/// Renders one shared type declaration file `api/<mod>/<Type>.d.ts`.
+/// Renders one shared type declaration file `api.hix/<mod>/<Type>.d.ts`.
 pub(super) fn type_dts_one(inst_idx: usize, ir: &ApiIr, node_li: &[Node]) -> (Vec<String>, String) {
   let inst = &ir.db.inst_li[inst_idx];
   let schema = inst
@@ -291,7 +289,7 @@ pub(super) fn type_dts_one(inst_idx: usize, ir: &ApiIr, node_li: &[Node]) -> (Ve
   (seg_li, out)
 }
 
-/// Renders one single-route type alias and its constants inline inside `<Comp>/api.d.ts`.
+/// Renders one single-route type alias and its constants inline inside `<Comp>.hix/api.d.ts`.
 pub(super) fn inline_type_dts(
   inst_idx: usize,
   ir: &ApiIr,

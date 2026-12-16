@@ -73,10 +73,6 @@ features = ["tcp", "signal", "srv-h3"]
 path = "../../hio/kernel/mock"
 version = "0.2.0"
 
-[dev-dependencies.hio_net]
-path = "../../hio/network/net"
-version = "0.2.0"
-
 [dev-dependencies.hio_signal]
 path = "../../hio/signal"
 version = "0.2.0"

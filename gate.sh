@@ -45,6 +45,7 @@ run cargo +nightly clippy --workspace --tests --all-targets --all-features -- -D
 
 # The browser runtime tests drive a throwaway Cargo package that links the
 # workspace crates.
+run ./demo/ui.sh || exit 1
 run bun test test/e2e/e2e.test.js || exit 1
 
 run cargo +nightly test --doc --workspace --all-features || exit 1

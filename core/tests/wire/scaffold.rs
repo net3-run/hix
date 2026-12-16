@@ -7,7 +7,7 @@
 const MEMBER_LI: [&str; 5] = ["core", "cookie", "captcha", "gen", "test/fixture"];
 
 /// Root manifest declaring the workspace member list.
-const MANIFEST_ROOT: &str = include_str!("../../Cargo.toml");
+const MANIFEST_ROOT: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../Cargo.toml"));
 
 #[test]
 fn workspace_members_match_the_scaffold() {

@@ -30,7 +30,7 @@ pub(super) const fn pure_prefix(node: &Node) -> &'static str {
   }
 }
 
-/// Emits one shared helper module (`api/_e.js` or `api/_d.js`).
+/// Emits one shared helper module (`api.hix/_e.js` or `api.hix/_d.js`).
 pub(super) fn shared_emit(dir: Dir, shared_li: &[(String, Node)], pkg: &str) -> String {
   let mut codec_set = HashSet::new();
   let mut shared_set = HashSet::new();
@@ -75,7 +75,7 @@ pub(super) struct EmitCtx<'a> {
   pub pkg: &'a str,
 }
 
-/// Emits one shared canonical codec file under `api/`.
+/// Emits one shared canonical codec file under `api.hix/`.
 pub(super) fn type_emit(dir: Dir, inst_idx: usize, ctx: &EmitCtx<'_>) -> (Vec<String>, String) {
   let kind = dir.suffix();
   let db = &ctx.ir.db;
@@ -181,7 +181,7 @@ fn pick_const_name(
   cand
 }
 
-/// Emits flat numeric index constants for one shared type (`api/<mod>/<Type>.js`).
+/// Emits flat numeric index constants for one shared type (`api.hix/<mod>/<Type>.js`).
 pub(super) fn const_emit(
   inst_idx: usize,
   ir: &ApiIr,
@@ -207,7 +207,7 @@ pub(super) fn const_emit(
   ))
 }
 
-/// Relative import path of one shared canonical codec under `api/` from `from_dir_li`.
+/// Relative import path of one shared canonical codec under `api.hix/` from `from_dir_li`.
 pub(super) fn shared_codec_rel(
   from_dir_li: &[String],
   ir: &ApiIr,
@@ -222,7 +222,7 @@ pub(super) fn shared_codec_rel(
   )
 }
 
-/// Relative import path of `api/_e.js` or `api/_d.js` from `from_dir_li`.
+/// Relative import path of `api.hix/_e.js` or `api.hix/_d.js` from `from_dir_li`.
 pub(super) fn shared_helper_rel(from_dir_li: &[String], dir: Dir) -> String {
   rel_import(from_dir_li, [SHARED_DIR], dir.helper_file())
 }

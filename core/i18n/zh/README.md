@@ -6,7 +6,7 @@
 
 ## 核心特性
 
-- 请求体为 `CallLi`；各并行列表分别提供调用序列号、函数 ID 及 icode 编码的输入参数。解码期间需验证各列表长度一致、调用序列号非零且唯一、批处理数量与字节限制均被遵守；超出限制的请求体在列式解码分配内存之前即被拒绝。
+- `CallLi` 由三个等长列表 `id_li`、`func_li`、`arg_li` 和独立的 `extra_li: Vec<CallExtra>` 组成。扩展列表默认为空。每项由非零且唯一的类型编号和二进制数据组成。扩展数据计入单项与总长度限制。通过 `ctx.extra(ExtraKind::CaptchaAnswer)` 读取指定扩展。详见[请求协议](../../../i18n/zh/README.md)。
 - 响应流在 HTTP 分块传输体内采用显式帧结构：`[uvarint call_id][u8 state][uvarint payload_len][payload_bytes]`；调用序列号从 1 起，0 保留用于批处理级协议错误；解析不依赖传输层报文边界；变长整数采用紧凑 LEB128 编码，超出整数位宽或含冗余字节的非最小化编码将被视为协议错误而拒绝。
 - 帧解析直接借用响应缓冲区，无需复制有效载荷，调用方可按到达顺序读取帧。解码失败时调用方的游标不前移。
 - 状态码涵盖：成功、流式入口、流结束、业务错误、验证码、未认证、未授权、限流、函数未找到、输入无效、批处理超限、内部错误及中间件错误。
@@ -126,7 +126,7 @@ fn main() -> hio::IoResult<()> {
 
 - `RpcHandler`：包含 `writes_head` 和 `call`；生成代码会为每个函数组实现分发逻辑。
 - `RpcService`：包含 `new`、`with_cfg`、`with_batch_limit`；实现 `Handler` 接口，可直接挂载到 `Router::put` 上，并在其上方堆叠额外的中间件层。
-- `Ctx`：包含 `peer`、`ip`、`attr`、`attr_li`、`shared`、`method`、`method_str`、`version`、`path`、`target`、`query`、`head`、`header`、`body`、`extract`。
+- `Ctx`：包含 `peer`、`ip`、`attr`、`attr_li`、`shared`、`method`、`method_str`、`version`、`path`、`target`、`query`、`head`、`header`、`body`、`extra`、`extract`。
 - `Extract` 和 `Ext`：自定义提取器的契约，以及业务函数的包装类型。
 - `SetHeader`：追加响应头并覆盖状态码。`SetCookie`：追加 Cookie。
 - `FrameTx`：包含 `send_state`、`send_status`、`ok`、`reply`、`reply_stream`、`stream_tx`。

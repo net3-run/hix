@@ -6,7 +6,7 @@ use hio_srv::Router;
 use hio_srv_mw::{Ip, RealIp};
 use hio_test_http::run_once;
 use hix::{Ctx, FrameTx, RpcHandler, RpcService};
-use hix_test::{rpc_req, sole_frame};
+use hix_test::{assert_unary, rpc_req};
 
 /// Test dispatcher: reports the extracted client IP.
 struct Api;
@@ -30,28 +30,14 @@ impl RpcHandler for Api {
 
 #[test]
 fn ip_extractor_reads_the_real_ip_attribute() {
-  let app = || {
-    Router::new()
-      .put("/rpc", RpcService::new(Api))
-      .layer(RealIp::new().trusted())
-  };
-
-  let resp = run_once(
-    app(),
-    &rpc_req("example.com", &[("X-Real-IP", "203.0.113.7")], &[1]),
-  );
-  assert_eq!(resp.status, 200);
-  let frame = sole_frame(&resp);
-  assert_eq!(
-    icode::decode::<String>(frame.payload).expect("text"),
-    "203.0.113.7"
-  );
-
+  let proxy = [("X-Real-IP", "203.0.113.7")];
   // Without a trusted header the connected peer wins.
-  let resp = run_once(app(), &rpc_req("example.com", &[], &[1]));
-  let frame = sole_frame(&resp);
-  assert_eq!(
-    icode::decode::<String>(frame.payload).expect("text"),
-    "127.0.0.1"
-  );
+  for (field_li, expected) in [(proxy.as_slice(), "203.0.113.7"), (&[], "127.0.0.1")] {
+    let app = Router::new()
+      .put("/rpc", RpcService::new(Api))
+      .layer(RealIp::new().trusted());
+    let resp = run_once(app, &rpc_req("example.com", field_li, &[1]));
+    assert_eq!(resp.status, 200);
+    assert_unary(&resp.body, &[(1, expected)]);
+  }
 }

@@ -239,7 +239,7 @@ dependencies = [
 
 [[package]]
 name = "hio"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_bare",
  "hio_buf",
@@ -257,7 +257,7 @@ dependencies = [
 
 [[package]]
 name = "hio_bare"
-version = "0.1.7"
+version = "0.2.0"
 dependencies = [
  "hio_slab",
  "hio_trait",
@@ -265,7 +265,7 @@ dependencies = [
 
 [[package]]
 name = "hio_buf"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "hio_trait",
  "libc",
@@ -275,7 +275,7 @@ dependencies = [
 
 [[package]]
 name = "hio_compress"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "brotli",
  "flate2",
@@ -285,7 +285,7 @@ dependencies = [
 
 [[package]]
 name = "hio_dns"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "fastrand",
  "hio_buf",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "hio_epoll"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_linux_sys",
@@ -316,7 +316,7 @@ dependencies = [
 
 [[package]]
 name = "hio_exec"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_queue",
  "hio_slab",
@@ -325,7 +325,7 @@ dependencies = [
 
 [[package]]
 name = "hio_http1"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -336,7 +336,7 @@ dependencies = [
 
 [[package]]
 name = "hio_http_base"
-version = "0.1.1"
+version = "0.2.1"
 dependencies = [
  "fearless_simd",
  "hio_buf",
@@ -344,7 +344,7 @@ dependencies = [
 
 [[package]]
 name = "hio_linux"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_epoll",
  "hio_linux_sys",
@@ -356,7 +356,7 @@ dependencies = [
 
 [[package]]
 name = "hio_linux_sys"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_posix",
  "hio_slab",
@@ -367,7 +367,7 @@ dependencies = [
 
 [[package]]
 name = "hio_mac"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_posix",
@@ -382,7 +382,7 @@ dependencies = [
 
 [[package]]
 name = "hio_net"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -392,7 +392,7 @@ dependencies = [
 
 [[package]]
 name = "hio_posix"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_slab",
  "hio_trait",
@@ -401,7 +401,7 @@ dependencies = [
 
 [[package]]
 name = "hio_queue"
-version = "0.1.11"
+version = "0.2.0"
 dependencies = [
  "hio_trait",
  "ihash",
@@ -411,7 +411,7 @@ dependencies = [
 
 [[package]]
 name = "hio_reactor"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_posix",
@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "hio_signal"
-version = "0.1.7"
+version = "0.2.0"
 dependencies = [
  "hio_exec",
  "hio_trait",
@@ -431,14 +431,14 @@ dependencies = [
 
 [[package]]
 name = "hio_slab"
-version = "0.1.12"
+version = "0.2.0"
 dependencies = [
  "hio_trait",
 ]
 
 [[package]]
 name = "hio_srv"
-version = "0.1.2"
+version = "0.2.1"
 dependencies = [
  "hio_buf",
  "hio_compress",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "hio_srv_mw"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "hio_http1",
  "hio_http_base",
@@ -470,14 +470,14 @@ dependencies = [
 
 [[package]]
 name = "hio_sync"
-version = "0.1.10"
+version = "0.2.0"
 dependencies = [
  "hio_slab",
 ]
 
 [[package]]
 name = "hio_tcp"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_net",
  "hio_trait",
@@ -486,11 +486,11 @@ dependencies = [
 
 [[package]]
 name = "hio_trait"
-version = "0.1.11"
+version = "0.2.0"
 
 [[package]]
 name = "hio_udp"
-version = "0.1.6"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_net",
@@ -500,7 +500,7 @@ dependencies = [
 
 [[package]]
 name = "hio_uring"
-version = "0.1.9"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_linux_sys",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "hio_win"
-version = "0.1.8"
+version = "0.2.0"
 dependencies = [
  "hio_buf",
  "hio_queue",
@@ -550,7 +550,6 @@ dependencies = [
  "hio_srv",
  "hix",
  "icode",
- "ihash",
 ]
 
 [[package]]

@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "hio_http_base"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "fearless_simd",
  "hio_buf",
@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "hio_req"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hio_buf",
  "hio_compress",
@@ -712,7 +712,7 @@ dependencies = [
 
 [[package]]
 name = "hio_srv"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hio_buf",
  "hio_compress",
@@ -841,7 +841,6 @@ dependencies = [
  "hio_h3",
  "hio_http_base",
  "hio_mock",
- "hio_net",
  "hio_quic",
  "hio_quic_dcid",
  "hio_req",

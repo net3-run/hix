@@ -2,7 +2,7 @@
 name = "hix_captcha"
 version = "0.1.0"
 readme = "README.md"
-description = "Captcha retry token extractor for hix: the `c` header encoded as unpadded base64url"
+description = "Binary captcha proof extraction and click verification for hix RPC"
 
 [package.edition]
 workspace = true

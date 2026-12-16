@@ -1,9 +1,8 @@
 import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test'
 import {
   cpSync,
-  existsSync,
+  mkdirSync,
   mkdtempSync,
-  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync
@@ -12,19 +11,26 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { ERR_STATE, statusOf } from '@i18n.site/icode/hix/err.js'
+import { caught, serverUrl, stopServer } from '../runtime.js'
+import { bytes, struct, u8, u32, vec } from '@i18n.site/icode/decode.js'
 import {
+  SOLVE,
+  captchaSet,
+  ERR_STATE,
+  statusOf,
   NET_BASE,
   NET_FETCH,
-  ON_CAPTCHA,
-  ON_STATUS,
-  set
-} from '@i18n.site/icode/hix/net.js'
-import { REQ_HEADER, REQ_SIGNAL } from '@i18n.site/icode/hix/opt.js'
-import {
+  netSet,
+  EXTRA_CAPTCHA_ANSWER,
+  REQ_EXTRA_LI,
+  REQ_HEADER,
+  REQ_SIGNAL,
+  OPEN,
+  signinSet,
   STATE_NEED_SIGNIN,
-  STATE_RATE_LIMIT
-} from '@i18n.site/icode/hix/state.js'
+  STATE_RATE_LIMIT,
+  statusSet
+} from '../../demo/web/ui/hix/_.js'
 
 const HERE = import.meta.dirname,
   REPO = join(HERE, '..', '..'),
@@ -94,7 +100,7 @@ disallowed_types = "deny"
   },
   spyFetch = () => {
     const call_li = []
-    set(NET_FETCH, async (url, init) => {
+    netSet(NET_FETCH, async (url, init) => {
       const resp = await fetch(url, init)
       call_li.push([
         String(url),
@@ -107,15 +113,13 @@ disallowed_types = "deny"
     })
     return call_li
   },
-  caught = async (promise) => {
-    try {
-      await promise
-    } catch (err) {
-      return err
-    }
-    throw new Error('expected the promise to reject')
-  },
-  b64url = (buf) => Buffer.from(buf).toString('base64url')
+  callDecode = struct([
+    vec(u32),
+    vec(u32),
+    vec(bytes),
+    vec(struct([u8, bytes]))
+  ]),
+  extras = (init) => callDecode(init.body)[3]
 
 let temp_dir = null,
   gen_js = null,
@@ -126,7 +130,13 @@ let temp_dir = null,
 beforeAll(async () => {
   temp_dir = mkdtempSync(join(tmpdir(), 'hix_e2e_'))
   symlinkSync(join(REPO, 'node_modules'), join(temp_dir, 'node_modules'), 'dir')
-  gen_js = join(temp_dir, 'gen')
+  gen_js = join(temp_dir, 'ui')
+  mkdirSync(gen_js)
+  symlinkSync(
+    join(REPO, 'demo', 'web', 'ui', 'hix'),
+    join(gen_js, 'hix'),
+    'dir'
+  )
   const crate = join(temp_dir, 'srv')
   cpSync(SRV_DIR, crate, { recursive: true })
   writeManifest(crate)
@@ -171,41 +181,20 @@ beforeAll(async () => {
     stdout: 'pipe',
     stderr: 'pipe'
   })
-  let port = ''
-  for (let i = 0; i < 600; ++i) {
-    if (existsSync(ready)) {
-      port = readFileSync(ready, 'utf8').trim()
-      break
-    }
-    if (srv_proc.exitCode !== null) break
-    await delay(50)
-  }
-  if (!port) {
-    srv_proc.kill('SIGKILL')
-    const err = await new Response(srv_proc.stderr).text()
-    throw new Error('e2e server did not become ready\n' + err)
-  }
-  set(NET_BASE, 'http://127.0.0.1:' + port)
-  api = await import(pathToFileURL(join(gen_js, 'Demo', 'api.js')).href)
+  netSet(NET_BASE, await serverUrl(srv_proc, ready, 600))
+  api = await import(pathToFileURL(join(gen_js, 'Demo.hix', 'api.js')).href)
 }, 300_000)
 
 afterEach(() => {
-  set(NET_FETCH, null)
-  set(ON_CAPTCHA, null)
+  netSet(NET_FETCH, null)
+  captchaSet(SOLVE, null)
   for (const off of hook_li) off()
   hook_li = []
 })
 
 afterAll(async () => {
-  set(NET_FETCH, null)
-  if (srv_proc) {
-    srv_proc.kill('SIGTERM')
-    await Promise.race([srv_proc.exited, delay(2000)])
-    if (srv_proc.exitCode === null) {
-      srv_proc.kill('SIGKILL')
-      await srv_proc.exited
-    }
-  }
+  netSet(NET_FETCH, null)
+  await stopServer(srv_proc)
   if (temp_dir) rmSync(temp_dir, { recursive: true, force: true })
 })
 
@@ -277,22 +266,20 @@ test('CookieI issues and renews the device id and RealIp trusts proxies', async 
   expect(live.split('|')[0]).toBe(device)
   expect(call_li[2][4]).toEqual([])
 
-  const cf = await api.who([
-    [REQ_HEADER, [['CF-Connecting-IP', '203.0.113.9']]]
-  ])
-  expect(cf.endsWith('|203.0.113.9')).toBe(true)
-  const real = await api.who([[REQ_HEADER, [['X-Real-IP', '198.51.100.4']]]])
-  expect(real.endsWith('|198.51.100.4')).toBe(true)
-  const forwarded = await api.who([
-    [REQ_HEADER, [['X-Forwarded-For', '192.0.2.8, 10.0.0.1']]]
-  ])
-  // The trusted proxy appends the address it saw; the trailing entry wins.
-  expect(forwarded.endsWith('|10.0.0.1')).toBe(true)
+  // The trusted proxy appends the address it saw. The trailing entry wins.
+  for (const [header, value, expected] of [
+    ['CF-Connecting-IP', '203.0.113.9', '203.0.113.9'],
+    ['X-Real-IP', '198.51.100.4', '198.51.100.4'],
+    ['X-Forwarded-For', '192.0.2.8, 10.0.0.1', '10.0.0.1']
+  ]) {
+    const who = await api.who([[REQ_HEADER, [[header, value]]]])
+    expect(who.endsWith('|' + expected)).toBe(true)
+  }
 }, 30_000)
 
 test('proactive reqCap solves in-place and reactive State::Captcha retries once', async () => {
   let modal_cnt = 0
-  set(ON_CAPTCHA, async (challenge, _signal, submit) => {
+  captchaSet(SOLVE, async (challenge, _signal, submit) => {
     const idx = ++modal_cnt
     expect(challenge.length).toBe(0)
     await delay(idx * 15)
@@ -311,30 +298,37 @@ test('proactive reqCap solves in-place and reactive State::Captcha retries once'
   const echoed = [a, b].map((val) => val.split(':')[2]).sort()
   expect(echoed).toEqual(['0107', '0207'])
   expect(modal_cnt).toBe(2)
-  // Proactive reqCap sends 0 unauthenticated PUTs; all 4 PUTs carry the `c` header.
+  // Every proactive attempt carries its answer in the binary body.
   expect(call_li.length).toBe(4)
   for (const [, init, header] of call_li) {
     expect(init.credentials).toBe('include')
-    expect(header.get('c')).toBeTruthy()
+    expect(header.has('c')).toBe(false)
+    expect(extras(init).map(([kind]) => kind)).toEqual([EXTRA_CAPTCHA_ANSWER])
   }
 
   // Closing the modal without submitting cancels with AbortError and sends 0 PUTs.
-  set(ON_CAPTCHA, async () => {})
+  captchaSet(SOLVE, async () => {})
   const cancelled = await caught(api.captcha('cancel'))
   expect(cancelled.name).toBe('AbortError')
   expect(call_li.length).toBe(4)
 
   // Reactive fallback via &Ctx extractor emits non-empty challenge before submit.
+  const extra = [255, Uint8Array.of(0xff, 0x80, 0, 13, 10)],
+    answer = Uint8Array.of(0, 0x80, 0xff, 13, 10)
   let lazy_challenge = null
-  set(ON_CAPTCHA, async (challenge, _signal, submit) => {
+  captchaSet(SOLVE, async (challenge, _signal, submit) => {
     lazy_challenge = challenge
-    expect(await submit(new Uint8Array([9, 8]))).toBe(true)
+    expect(await submit(answer)).toBe(true)
   })
-  expect(await api.captchaLazy('x')).toBe('lazy:x:0908')
+  expect(await api.captchaLazy('x', [[REQ_EXTRA_LI, [extra]]])).toBe(
+    'lazy:x:0080ff0d0a'
+  )
   expect(lazy_challenge).toBeInstanceOf(Uint8Array)
   expect(lazy_challenge.length).toBeGreaterThan(0)
   expect(call_li.length).toBe(6)
-  expect(call_li[5][2].get('c')).toBe(b64url([9, 8]))
+  expect(extras(call_li[4][1])).toEqual([extra])
+  expect(extras(call_li[5][1])).toEqual([extra, [EXTRA_CAPTCHA_ANSWER, answer]])
+  expect(call_li[5][2].has('c')).toBe(false)
 }, 30_000)
 
 test('streaming yields in real time and abort stops the producer', async () => {
@@ -356,6 +350,7 @@ test('streaming yields in real time and abort stops the producer', async () => {
   const first = await api.streamSent()
   await delay(120)
   const second = await api.streamSent()
+  expect(first).toBeGreaterThanOrEqual(got.length)
   expect(second).toBe(first)
   expect(second).toBeLessThan(100)
 }, 30_000)
@@ -367,20 +362,22 @@ test('business errors keep their typed value and status hooks fire', async () =>
   expect(locked).toBe(api.BIZ_ERR_LOCKED)
 
   const seen = []
+  let prompt_cnt = 0
   hook_li.push(
-    set(ON_STATUS, STATE_NEED_SIGNIN, (_payload, err) =>
-      seen.push(statusOf(err)[ERR_STATE])
-    )
+    signinSet(OPEN, () => {
+      ++prompt_cnt
+    })
   )
-  hook_li.push(
-    set(ON_STATUS, STATE_RATE_LIMIT, (_payload, err) =>
-      seen.push(statusOf(err)[ERR_STATE])
+  for (const state of [STATE_NEED_SIGNIN, STATE_RATE_LIMIT]) {
+    hook_li.push(
+      statusSet(state, (_payload, err) => seen.push(statusOf(err)[ERR_STATE]))
     )
-  )
+  }
 
   const signin = await caught(api.signin())
   expect(statusOf(signin)[ERR_STATE]).toBe(STATE_NEED_SIGNIN)
   const limit = await caught(api.limit())
   expect(statusOf(limit)[ERR_STATE]).toBe(STATE_RATE_LIMIT)
   expect(seen).toEqual([STATE_NEED_SIGNIN, STATE_RATE_LIMIT])
+  expect(prompt_cnt).toBe(1)
 }, 30_000)

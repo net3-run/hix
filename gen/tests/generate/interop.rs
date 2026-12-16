@@ -1,12 +1,14 @@
 //! Byte-level interop between generated JS codecs and Rust `icode`.
 
-mod common;
+use std::{
+  fs,
+  path::{Path, PathBuf},
+};
 
-use std::{fs, path::Path};
-
-use common::{ProcOut, icode_dir, run_proc, temp_dir, write, write_pkg};
 use higen::{Config, generate};
 use icode::{Decode, Encode};
+
+use crate::common::{Capture, func_id, read, route_pkg, run_proc, temp_dir, write, write_pkg};
 
 /// Wire mirror of the generated `Item`.
 #[derive(Debug, PartialEq, Encode, Decode, Default)]
@@ -140,64 +142,69 @@ pub async fn mirror(v: Item, k: Kind, w: Wrap<Kind>) -> hix::Result<(Item, Wrap<
 "#
 }
 
+/// Generates browser modules backed by the installed codecs and a per-test runtime.
+fn generate_js(root: &Path) -> PathBuf {
+  let icode = Path::new(env!("CARGO_MANIFEST_DIR")).join("../node_modules/@i18n.site/icode");
+  assert!(
+    icode.is_dir(),
+    "missing {} (run bun i in repo root)",
+    icode.display()
+  );
+  let mut cfg = Config::new(root.join("src/api"), root.join("out/rs"), root.join("js"));
+  cfg.icode_pkg = icode.to_string_lossy().into_owned();
+  generate(&cfg).expect("generate");
+  write(
+    root,
+    "js/hix/_.js",
+    r#"export const rec_li = [],
+  req = async (...arg_li) => {
+    rec_li.push(['req', ...arg_li])
+  },
+  stream = (...arg_li) => {
+    rec_li.push(['stream', ...arg_li])
+    return (async function* () {})()
+  }
+"#,
+  );
+  icode
+}
+
 fn q(path: impl AsRef<Path>) -> String {
   format!("'{}'", path.as_ref().display())
 }
 
-/// Runs one generated bun script and returns its captured streams.
-fn run_bun(script: &Path) -> ProcOut {
-  run_proc(Path::new("bun"), &[script.display().to_string()], None)
+/// Require both a successful exit and execution through the last assertion.
+fn run_bun(dir: &Path, mut script: String) {
+  script.push_str("\nconsole.log('higen-check-complete')\n");
+  write(dir, "check.mjs", &script);
+  let path = dir.join("check.mjs");
+  let stdout = run_proc(
+    Path::new("bun"),
+    &[&path.to_string_lossy()],
+    None,
+    Capture::Stdout,
+  )
+  .ok("bun interop");
+  assert!(
+    stdout.lines().any(|line| line == "higen-check-complete"),
+    "bun exited early: {stdout}"
+  );
 }
 
 #[test]
 fn generated_js_matches_rust_icode_bytes() {
-  let icode = icode_dir();
-  assert!(
-    icode.is_dir(),
-    "missing {} (run bun install in repo root)",
-    icode.display()
-  );
   let tmp = temp_dir("interop");
   let root = &tmp.path;
-  write_pkg(root, "interop_demo", &[]);
+  write_pkg(root, "interop_demo");
   write(root, "src/lib.rs", "pub mod api;\npub mod model;\n");
   write(root, "src/model.rs", shared_models_src());
   write(root, "src/api/mod.rs", "pub mod other;\npub mod route;\n");
   write(root, "src/api/route.rs", route_src());
   write(root, "src/api/other.rs", other_src());
-  let mut cfg = Config::new(root.join("src/api"), root.join("out/rs"), root.join("js"));
-  cfg.icode_pkg = "mock_pkg".to_owned();
-  generate(&cfg).expect("generate");
+  generate_js(root);
 
-  write(root, "js/package.json", "{\"type\":\"module\"}\n");
-  write(
-    root,
-    "js/node_modules/mock_pkg/package.json",
-    "{\"type\":\"module\"}\n",
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/encode.js",
-    &format!("export * from {}\n", q(icode.join("encode.js"))),
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/decode.js",
-    &format!("export * from {}\n", q(icode.join("decode.js"))),
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/hix/req.js",
-    r#"export const rec_li = []
-export default (route, func_id, arg_bin, ok_dec, err_dec, opt_li) => {
-  rec_li.push([route, func_id, arg_bin, ok_dec, err_dec, opt_li])
-  return Promise.resolve()
-}
-"#,
-  );
-
-  // Types shared across `route` and `other` sink automatically under `js/api/model/`.
-  let model = root.join("js/api/model");
+  // Types shared across `route` and `other` sink automatically under `js/api.hix/model/`.
+  let model = root.join("js/api.hix/model");
   let item = Item {
     id: 7,
     name: "bob".to_owned(),
@@ -226,11 +233,10 @@ export default (route, func_id, arg_bin, ok_dec, err_dec, opt_li) => {
   fs::write(root.join("rs_kind.bin"), icode::encode(&kind)).expect("write kind");
   fs::write(root.join("rs_wrap.bin"), icode::encode(&wrap)).expect("write wrap");
   fs::write(root.join("rs_item_v1.bin"), icode::encode(&v1)).expect("write v1");
-  fs::write(root.join("rs_echo_v1.bin"), icode::encode(&echo_v1)).expect("write echo v1");
+  let old_echo = icode::encode(&echo_v1);
 
-  let script = root.join("check.mjs");
   let shared_js = |name: &str| q(model.join(name));
-  let route_js = q(root.join("js/Route/api.js"));
+  let route_js = q(root.join("js/Route.hix/api.js"));
   let text = format!(
     r#"import {{ readFileSync, writeFileSync }} from 'node:fs'
 import ItemE from {item_e}
@@ -241,7 +247,7 @@ import WrapE from {wrap_e}
 import WrapD from {wrap_d}
 import {{ ITEM_ID, ITEM_NAME, ITEM_PORT, ITEM_TAG_LI }} from {item_c}
 import {{ KIND_NAMED, KIND_NUM, KIND_UNIT }} from {kind_c}
-import {{ rec_li }} from {mock_req}
+import {{ rec_li }} from {hix_js}
 import {{ kind as callKind, echo as callEcho }} from {route_js}
 
 const read = (name) => new Uint8Array(readFileSync({root} + '/' + name))
@@ -272,13 +278,13 @@ if (!eq(WrapE(wrap_val), wrap_bytes)) fail('wrap roundtrip')
 
 await callKind(kind_val, wrap_val)
 await callEcho(new Uint8Array([1, 2, 3]), 'tag')
+if (rec_li.length !== 2) fail('call count ' + rec_li.length)
 
 writeFileSync({root} + '/js_item.bin', ItemE([7, 'bob', ['a', 'b'], 9000]))
 writeFileSync({root} + '/js_kind.bin', KindE([KIND_NAMED, 'hey', true]))
 writeFileSync({root} + '/js_wrap.bin', WrapE([[ [0], [1, 5] ], 2]))
-writeFileSync({root} + '/js_args.bin', rec_li[0][2])
-writeFileSync({root} + '/js_echo.bin', rec_li[1][2])
-writeFileSync({root} + '/ok.txt', 'ok')
+writeFileSync({root} + '/js_args.bin', rec_li[0][3])
+writeFileSync({root} + '/js_echo.bin', rec_li[1][3])
 "#,
     item_e = shared_js("ItemE.js"),
     item_d = shared_js("ItemD.js"),
@@ -288,13 +294,11 @@ writeFileSync({root} + '/ok.txt', 'ok')
     wrap_d = shared_js("Wrap_KindD.js"),
     item_c = shared_js("Item.js"),
     kind_c = shared_js("Kind.js"),
-    mock_req = q(root.join("js/node_modules/mock_pkg/hix/req.js")),
+    hix_js = q(root.join("js/hix/_.js")),
     route_js = route_js,
     root = q(root),
   );
-  write(root, "check.mjs", &text);
-  run_bun(&script).ok("bun interop");
-  assert!(root.join("ok.txt").is_file(), "bun did not reach the end");
+  run_bun(root, text);
 
   let js_item: Item =
     icode::decode(&fs::read(root.join("js_item.bin")).expect("js item")).expect("decode js item");
@@ -315,6 +319,10 @@ writeFileSync({root} + '/ok.txt', 'ok')
   let echo_raw = fs::read(root.join("js_echo.bin")).expect("js echo");
   let js_echo: EchoArgs = icode::decode(&echo_raw).expect("decode js echo");
   assert_eq!(
+    icode::decode::<EchoArgs>(&old_echo).expect("legacy echo"),
+    js_echo
+  );
+  assert_eq!(
     js_echo,
     EchoArgs {
       body: vec![1, 2, 3],
@@ -323,7 +331,7 @@ writeFileSync({root} + '/ok.txt', 'ok')
     }
   );
 
-  let item_dts = fs::read_to_string(model.join("Item.d.ts")).expect("Item.d.ts");
+  let item_dts = read(&model, "Item.d.ts");
   assert!(
     item_dts.contains("/** Item id. */ id: number"),
     "{item_dts}"
@@ -332,42 +340,14 @@ writeFileSync({root} + '/ok.txt', 'ok')
     item_dts.contains("export declare const ITEM_ID: 0"),
     "{item_dts}"
   );
-  let kind_dts = fs::read_to_string(model.join("Kind.d.ts")).expect("Kind.d.ts");
+  let kind_dts = read(&model, "Kind.d.ts");
   assert!(kind_dts.contains("/** One kind. */"), "{kind_dts}");
-}
-
-fn func_id(func_rs: &str, variant: &str) -> u32 {
-  for line in func_rs.lines() {
-    let line = line.trim();
-    let Some(rest) = line.strip_prefix(variant) else {
-      continue;
-    };
-    let Some(rest) = rest.strip_prefix(" = ") else {
-      continue;
-    };
-    let Some(num) = rest.strip_suffix(',') else {
-      continue;
-    };
-    return num.parse().unwrap_or(0);
-  }
-  0
 }
 
 #[test]
 fn route_module_calls_the_runtime_with_the_generated_order() {
-  let icode = icode_dir();
-  assert!(
-    icode.is_dir(),
-    "missing {} (run bun install in repo root)",
-    icode.display()
-  );
-  let tmp = temp_dir("routejs");
-  let root = &tmp.path;
-  write_pkg(root, "routejs_demo", &[]);
-  write(root, "src/api/mod.rs", "pub mod route;\n");
-  write(
-    root,
-    "src/api/route.rs",
+  let tmp = route_pkg(
+    "routejs_demo",
     r#"use icode::{Decode, Encode};
 use hix::{Result, StreamTx};
 
@@ -409,61 +389,14 @@ pub async fn stream_unit(_tx: StreamTx<()>, prompt: String) -> Result<(), MyErr>
 }
 "#,
   );
-  let mut cfg = Config::new(root.join("src/api"), root.join("out/rs"), root.join("js"));
-  cfg.icode_pkg = "mock_pkg".to_owned();
-  generate(&cfg).expect("generate");
+  let root = &tmp.path;
+  let icode = generate_js(root);
 
-  let func_rs = fs::read_to_string(root.join("out/rs/func.rs")).expect("func.rs");
+  let func_rs = read(root, "out/rs/func.rs");
   let id = |variant: &str| func_id(&func_rs, variant);
-  write(root, "js/package.json", "{\"type\":\"module\"}\n");
-  write(
-    root,
-    "js/node_modules/mock_pkg/package.json",
-    "{\"type\":\"module\"}\n",
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/encode.js",
-    &format!("export * from {}\n", q(icode.join("encode.js"))),
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/decode.js",
-    &format!("export * from {}\n", q(icode.join("decode.js"))),
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/log.js",
-    "export const rec_li = []\n",
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/hix/req.js",
-    r#"import { rec_li } from '../log.js'
-export default (route, func_id, arg_bin, ok_dec, err_dec, opt_li) => {
-  rec_li.push(['req', route, func_id, arg_bin, ok_dec, err_dec, opt_li])
-  return Promise.resolve()
-}
-"#,
-  );
-  write(
-    root,
-    "js/node_modules/mock_pkg/hix/stream.js",
-    r#"import { rec_li } from '../log.js'
-export default (route, func_id, arg_bin, item_dec, err_dec, opt_li) => {
-  rec_li.push(['stream', route, func_id, arg_bin, item_dec, err_dec, opt_li])
-  return (async function* () {})()
-}
-"#,
-  );
-  let script = root.join("js/check.mjs");
-  write(
-    root,
-    "js/check.mjs",
-    &format!(
-      r#"import {{ writeFileSync }} from 'node:fs'
-import {{ rec_li }} from './node_modules/mock_pkg/log.js'
-import {{ USER_ID, MY_ERR_CODE, empty, calc, one, fail as fail_call, stream, streamUnit }} from './Route/api.js'
+  let text = format!(
+    r#"import {{ rec_li }} from './hix/_.js'
+import {{ USER_ID, MY_ERR_CODE, empty, calc, one, fail as fail_call, stream, streamUnit }} from './Route.hix/api.js'
 import {{ struct, u32, str }} from {enc_path}
 
 const ID = {{ empty: {id_empty}, calc: {id_calc}, one: {id_one}, fail: {id_fail}, stream: {id_stream}, stream_unit: {id_stream_unit} }}
@@ -500,18 +433,14 @@ if (r4[0] !== 'stream' || r4[2] !== ID.stream) fail('stream route/id')
 if (!eq(r4[3], StreamArgsE(['p']))) fail('stream arg bytes')
 if (typeof r4[4] !== 'function' || typeof r4[5] !== 'function') fail('stream decoders')
 if (r5[2] !== ID.stream_unit || r5[4] !== 0 || typeof r5[5] !== 'function') fail('stream unit item')
-writeFileSync({root} + '/done.txt', 'ok')
 "#,
-      enc_path = q(icode.join("encode.js")),
-      id_empty = id("RouteEmpty"),
-      id_calc = id("RouteCalc"),
-      id_one = id("RouteOne"),
-      id_fail = id("RouteFail"),
-      id_stream = id("RouteStream"),
-      id_stream_unit = id("RouteStreamUnit"),
-      root = q(root),
-    ),
+    enc_path = q(icode.join("encode.js")),
+    id_empty = id("RouteEmpty"),
+    id_calc = id("RouteCalc"),
+    id_one = id("RouteOne"),
+    id_fail = id("RouteFail"),
+    id_stream = id("RouteStream"),
+    id_stream_unit = id("RouteStreamUnit"),
   );
-  run_bun(&script).ok("route module runtime contract");
-  assert!(root.join("done.txt").is_file());
+  run_bun(&root.join("js"), text);
 }

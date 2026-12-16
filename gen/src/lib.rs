@@ -23,10 +23,14 @@ use ihash::HashMap;
 pub use self::err::{GenErr, GenResult};
 use self::{plan::Plan, schema as schema_api};
 
-/// Fixed shared JS directory name inside the JS output root.
-pub(crate) const SHARED_DIR: &str = "api";
+/// Suffix for generated RPC adapters next to their UI components.
+pub(crate) const HIX_SUFFIX: &str = ".hix";
+/// Directory for cross-route codecs and type declarations.
+pub(crate) const SHARED_DIR: &str = "api.hix";
 /// Default frontend icode package name or path.
 pub const DEFAULT_ICODE_PKG: &str = "@i18n.site/icode";
+/// Default RPC module path relative to the JS output root.
+pub const DEFAULT_HIX_JS: &str = "./hix/_.js";
 
 /// Generator configuration.
 #[derive(Debug, Clone)]
@@ -37,8 +41,10 @@ pub struct Config {
   pub rs_dir: PathBuf,
   /// Output directory of the JS and declaration files.
   pub js_dir: PathBuf,
-  /// Frontend `icode` package name or path (also hosts `hix/` runtime modules).
+  /// Frontend codec package name or path.
   pub icode_pkg: String,
+  /// RPC module specifier. Relative paths start at the JS output root.
+  pub hix_js: String,
   /// Type alias names mapped to `u64n` or `i64n`.
   pub bigint_type_li: Vec<String>,
 }
@@ -55,6 +61,7 @@ impl Config {
       rs_dir: rs_dir.into(),
       js_dir: js_dir.into(),
       icode_pkg: DEFAULT_ICODE_PKG.to_owned(),
+      hix_js: DEFAULT_HIX_JS.to_owned(),
       bigint_type_li: Vec::new(),
     }
   }

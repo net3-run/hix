@@ -112,8 +112,7 @@ fn main() -> hio::IoResult<()> {
       .layer(
         Cors::new()
           .with_credential(true)
-          .allow_header("accept-language")
-          .allow_header(hix_captcha::CAPTCHA_HEADER),
+          .allow_header("accept-language"),
       );
     let srv = Server::on(current_net_core(), format!("127.0.0.1:{port}").as_str())?;
     let addr = srv.local_addr()?;

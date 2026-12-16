@@ -11,19 +11,48 @@ use crate::{
 const RAW_CALL_META_LEN: usize = 16;
 /// Fixed allowance of the encoded batch metadata.
 const RAW_BATCH_META_LEN: usize = 64;
+/// Each nonzero kind has a tag byte, a length byte and at most one escaped u64 length.
+const RAW_EXTRA_META_LEN: usize = u8::MAX as usize * (2 + size_of::<u64>());
 
 /// Default maximum number of calls in one batch.
 pub const DEFAULT_BATCH_LIMIT: usize = 64;
-/// Default maximum byte length of one encoded argument.
+/// Default maximum byte length of one encoded argument or extension payload.
 pub const DEFAULT_MAX_ARG_LEN: usize = 1024 * 1024;
-/// Default maximum byte length of every argument of one batch.
+/// Default maximum total byte length of arguments and extension payloads.
 pub const DEFAULT_MAX_BODY_LEN: usize = 16 * 1024 * 1024;
+
+/// Assigned extension tags. The wire stores an explicit byte even for a single known kind.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExtraKind {
+  /// Binary CAPTCHA answer for a single call.
+  CaptchaAnswer = 1,
+}
+
+/// A batch extension. Unknown nonzero tags are forwarded as opaque data.
+#[derive(Debug, Clone, PartialEq, Eq, icode::Encode, icode::Decode)]
+pub struct CallExtra {
+  /// Nonzero wire tag, unique within the batch.
+  pub kind: u8,
+  /// Payload encoded according to the extension kind.
+  pub data: Vec<u8>,
+}
+
+impl CallExtra {
+  /// Creates an extension with an assigned wire tag.
+  pub const fn new(kind: ExtraKind, data: Vec<u8>) -> Self {
+    Self {
+      kind: kind as u8,
+      data,
+    }
+  }
+}
 
 /// One batched `PUT` request body.
 ///
 /// The three lists are parallel: index `i` pairs `id_li[i]`, `func_li[i]` and
 /// `arg_li[i]`.
-#[derive(Debug, Clone, PartialEq, Eq, icode::Encode, icode::Decode)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, icode::Encode, icode::Decode)]
 pub struct CallLi {
   /// Non-zero call ids of the batch, in request order.
   pub id_li: Vec<u32>,
@@ -31,6 +60,8 @@ pub struct CallLi {
   pub func_li: Vec<u32>,
   /// Encoded argument of each call.
   pub arg_li: Vec<Vec<u8>>,
+  /// Optional batch extensions. Ordinary requests leave this list empty.
+  pub extra_li: Vec<CallExtra>,
 }
 
 /// Limits and runtime observability settings applied to one RPC service.
@@ -38,9 +69,9 @@ pub struct CallLi {
 pub struct RpcCfg {
   /// Maximum number of calls in one batch.
   pub batch_limit: usize,
-  /// Maximum byte length of one encoded argument.
+  /// Maximum byte length of one encoded argument or extension payload.
   pub max_arg_len: usize,
-  /// Maximum total byte length of the encoded arguments.
+  /// Maximum total byte length of the encoded arguments and extension payloads.
   pub max_body_len: usize,
   /// Execution timeout of a single unary call, or `None` for unbounded.
   pub call_timeout: Option<Duration>,
@@ -81,13 +112,13 @@ impl RpcCfg {
   ///
   /// A dispatcher rejects a larger body before decoding it, so a hostile
   /// payload cannot force the columnar decoder to allocate first. The margin
-  /// covers the parallel list metadata the encoder adds to the argument bytes.
+  /// covers the parallel list and extension metadata.
   #[inline]
   pub const fn max_raw_len(&self) -> usize {
     self
       .max_body_len
       .saturating_add(self.batch_limit.saturating_mul(RAW_CALL_META_LEN))
-      .saturating_add(RAW_BATCH_META_LEN)
+      .saturating_add(RAW_BATCH_META_LEN + RAW_EXTRA_META_LEN)
   }
 }
 
@@ -97,7 +128,8 @@ impl CallLi {
   /// # Errors
   ///
   /// Returns [`State::ArgsInvalid`] when the parallel lists disagree in length,
-  /// the batch is empty, a `call_id` is zero, or two calls share one, and
+  /// the batch is empty, an id or extension tag is zero or duplicated, or a
+  /// CAPTCHA answer is empty or attached to multiple calls. Returns
   /// [`State::BatchLimit`] when a count or byte limit is exceeded.
   ///
   /// Call id zero is reserved for a batch-level protocol error frame, so a
@@ -113,17 +145,32 @@ impl CallLi {
     if !id_li_ok(&self.id_li) {
       return Err(State::ArgsInvalid);
     }
-    let mut total = 0usize;
-    for arg in &self.arg_li {
-      if arg.len() > cfg.max_arg_len {
+    let mut left = cfg.max_body_len;
+    let mut account = |len: usize| {
+      if len > cfg.max_arg_len || len > left {
         return Err(State::BatchLimit);
       }
-      total = total.saturating_add(arg.len());
-      if total > cfg.max_body_len {
-        return Err(State::BatchLimit);
+      left -= len;
+      Ok(())
+    };
+    if !self.extra_li.is_empty() {
+      // One bit per u8 tag. Pre-mark zero as reserved.
+      let mut seen = [1u64, 0, 0, 0];
+      for extra in &self.extra_li {
+        let kind = usize::from(extra.kind);
+        let word = &mut seen[kind / 64];
+        let bit = 1u64 << (kind % 64);
+        if *word & bit != 0 {
+          return Err(State::ArgsInvalid);
+        }
+        *word |= bit;
+        if extra.kind == ExtraKind::CaptchaAnswer as u8 && (cnt != 1 || extra.data.is_empty()) {
+          return Err(State::ArgsInvalid);
+        }
+        account(extra.data.len())?;
       }
     }
-    Ok(())
+    self.arg_li.iter().try_for_each(|arg| account(arg.len()))
   }
 }
 
@@ -133,6 +180,9 @@ impl CallLi {
 /// heap. Sorting costs O(n log n) and replaces a hash set of the same size;
 /// zero sorts first, so its absence is one comparison on the head.
 fn id_li_ok(id_li: &[u32]) -> bool {
+  if let [id] = id_li {
+    return *id != 0;
+  }
   let mut buf = [0u32; DEFAULT_BATCH_LIMIT];
   let mut heap;
   let id_li: &mut [u32] = if id_li.len() <= DEFAULT_BATCH_LIMIT {

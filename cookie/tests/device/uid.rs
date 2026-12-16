@@ -3,11 +3,11 @@
 use std::{cell::Cell, rc::Rc};
 
 use hio_exec::yield_now;
-use hio_srv::Router;
+use hio_srv::{Router, Service};
 use hio_test_http::{Resp, request as http_request, run_once};
 use hix::{Ctx, FrameTx, Result, RpcHandler, RpcService, State, decode_frame_li};
 use hix_cookie::{CookieI, DeviceId, Uid};
-use hix_test::{encode_batch, rpc_req, sole_frame};
+use hix_test::{assert_unary, encode_batch, rpc_req, sole_frame};
 
 const ME: u32 = 1;
 const PUBLIC: u32 = 2;
@@ -59,9 +59,12 @@ impl RpcHandler for Api {
   }
 }
 
+fn uid_app(layer: CookieI) -> Router<(), impl Service<()>> {
+  Router::new().put("/rpc", RpcService::new(Api)).layer(layer)
+}
+
 fn request(layer: CookieI, field_li: &[(&str, &str)], func_li: &[u32]) -> Resp {
-  let app = Router::new().put("/rpc", RpcService::new(Api)).layer(layer);
-  run_once(app, &rpc_req("example.com", field_li, func_li))
+  run_once(uid_app(layer), &rpc_req("example.com", field_li, func_li))
 }
 
 #[test]
@@ -82,17 +85,13 @@ fn lookup_is_lazy_and_shared_only_within_one_batch() {
     Ok(id)
   });
   let field = [("Cookie", COOKIE)];
-  request(layer.clone(), &field, &[PUBLIC]);
+  let public = request(layer.clone(), &field, &[PUBLIC]);
+  assert_eq!(sole_frame(&public).state, State::Ok);
   assert_eq!(count.get(), 0);
   for expected in 1..=2 {
     let resp = request(layer.clone(), &field, &[ME, GUEST, PROFILE]);
-    let frame_li = decode_frame_li(&resp.body).expect("frames");
-    assert_eq!(frame_li.len(), 3);
     assert_eq!(count.get(), expected);
-    for frame in frame_li {
-      assert_eq!(frame.state, State::Ok);
-      assert_eq!(icode::decode::<u64>(frame.payload).expect("uid"), expected);
-    }
+    assert_unary(&resp.body, &[(1, expected), (2, expected), (3, expected)]);
   }
   drop(layer);
   assert!(
@@ -118,7 +117,8 @@ fn guest_only_blocks_protected_call() {
     let mut frame_li = decode_frame_li(&resp.body).expect("frames");
     frame_li.sort_by_key(|frame| frame.call_id);
     assert_eq!(frame_li.len(), call_li.len());
-    for (frame, func) in frame_li.iter().zip(call_li) {
+    for (id, (frame, func)) in (1..).zip(frame_li.iter().zip(call_li)) {
+      assert_eq!(frame.call_id, id);
       match func {
         PUBLIC => assert_eq!(frame.state, State::Ok),
         GUEST => {
@@ -155,10 +155,7 @@ fn lookup_is_scoped_and_forwards_status() {
   assert_eq!(frame.state, State::NoPermission);
   assert_eq!(icode::decode::<u32>(frame.payload).expect("payload"), 42);
   let resp = request(other, &[], &[ME]);
-  assert_eq!(
-    icode::decode::<u64>(sole_frame(&resp).payload).expect("uid"),
-    7
-  );
+  assert_unary(&resp.body, &[(1, 7_u64)]);
   let resp = request(CookieI::new(), &[], &[ME]);
   assert_eq!(sole_frame(&resp).state, State::Internal);
 }
@@ -184,11 +181,8 @@ fn lookup_uses_full_request_host_for_the_same_device() {
     ("[::1]:8080", 30),
     ("[0:0:0:0:0:0:0:1]", 30),
   ] {
-    let app = Router::new()
-      .put("/rpc", RpcService::new(Api))
-      .layer(layer.clone());
     let resp = run_once(
-      app,
+      uid_app(layer.clone()),
       &rpc_req(
         host,
         &[
@@ -199,6 +193,7 @@ fn lookup_uses_full_request_host_for_the_same_device() {
       ),
     );
     let frame = sole_frame(&resp);
+    assert_eq!(frame.call_id, 1, "{host}");
     assert_eq!(frame.state, State::Ok, "{host}");
     assert_eq!(
       icode::decode::<u64>(frame.payload).expect("uid"),
@@ -216,19 +211,21 @@ fn invalid_host_does_not_reach_lookup() {
     "example.com:65536",
     "[not-an-ip]",
   ] {
-    let app = Router::new()
-      .put("/rpc", RpcService::new(Api))
-      .layer(CookieI::uid(async |_, _| Ok(7)));
+    let called = Rc::new(Cell::new(false));
+    let seen = Rc::clone(&called);
+    let app = uid_app(CookieI::uid(async move |_, _| {
+      seen.set(true);
+      Ok(7)
+    }));
     let resp = run_once(app, &rpc_req(host, &[], &[ME]));
+    assert!(!called.get(), "{host}");
     assert_eq!(sole_frame(&resp).state, State::ArgsInvalid, "{host}");
   }
 }
 
 #[test]
 fn inner_device_layer_never_inherits_an_outer_lookup() {
-  let app = Router::new()
-    .put("/rpc", RpcService::new(Api))
-    .layer(CookieI::new().with_name("inner").expect("cookie name"))
+  let app = uid_app(CookieI::new().with_name("inner").expect("cookie name"))
     .layer(CookieI::uid(async |_, _| Ok(7)));
   let resp = run_once(app, &rpc_req("example.com", &[("Cookie", COOKIE)], &[ME]));
   assert_eq!(sole_frame(&resp).state, State::Internal);
@@ -236,11 +233,9 @@ fn inner_device_layer_never_inherits_an_outer_lookup() {
 
 #[test]
 fn absolute_target_drives_lookup_and_cookie_scope() {
-  let app = Router::new()
-    .put("/rpc", RpcService::new(Api))
-    .layer(CookieI::uid(async |_, host| {
-      Ok(if host == "app.example.org" { 7 } else { 0 })
-    }));
+  let app = uid_app(CookieI::uid(async |_, host| {
+    Ok(if host == "app.example.org" { 7 } else { 0 })
+  }));
   let req = http_request(
     "PUT",
     "https://App.Example.org:8443/rpc?next=/x",
@@ -249,8 +244,7 @@ fn absolute_target_drives_lookup_and_cookie_scope() {
     &encode_batch(&[ME]),
   );
   let resp = run_once(app, &req);
-  let frame = sole_frame(&resp);
-  assert_eq!(frame.state, State::Ok);
+  assert_unary(&resp.body, &[(1, 7_u64)]);
   assert!(resp.field_li.iter().any(
     |(key, val)| key.eq_ignore_ascii_case("set-cookie") && val.contains("Domain=example.org;")
   ));

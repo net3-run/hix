@@ -663,7 +663,7 @@ mod tests {
       let (listener, addr) = listen(&driver);
       let flag = ShutdownFlag::new();
       let app = Router::new().put("/t", |srv| async move {
-        let ctx = Rc::new(Ctx::from_srv(srv));
+        let ctx = Rc::new(Ctx::from_srv(srv, Vec::new()));
         let (tx, body) = StreamBody::channel(1);
         // Fill the 1-slot channel before returning `body` so `ok` parks under backpressure.
         tx.send(frame_buf(1, State::StreamItem, b"x"))

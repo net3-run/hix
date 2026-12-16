@@ -58,7 +58,10 @@ mod state;
 mod tx;
 
 pub use self::{
-  call::{CallLi, DEFAULT_BATCH_LIMIT, DEFAULT_MAX_ARG_LEN, DEFAULT_MAX_BODY_LEN, RpcCfg},
+  call::{
+    CallExtra, CallLi, DEFAULT_BATCH_LIMIT, DEFAULT_MAX_ARG_LEN, DEFAULT_MAX_BODY_LEN, ExtraKind,
+    RpcCfg,
+  },
   ctx::{Ctx, Ext, Extract, SetCookie, SetHeader},
   error::{ApiErr, FrameErr, Result, StatusErr},
   frame::{Frame, FrameReader, FrameRef, decode_frame_li},
