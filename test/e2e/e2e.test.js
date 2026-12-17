@@ -6,22 +6,18 @@ import { pathToFileURL } from 'node:url'
 import { caught, serverUrl, stopServer } from '../runtime.js'
 import { bytes, struct, u8, u32, vec } from '@i18n.site/icode/decode.js'
 import {
-  SOLVE,
-  captchaSet,
   ERR_STATE,
-  statusOf,
-  NET_BASE,
-  NET_FETCH,
-  netSet,
   EXTRA_CAPTCHA_ANSWER,
-  REQ_EXTRA_LI,
-  REQ_HEADER,
-  REQ_SIGNAL,
-  OPEN,
-  signinSet,
   STATE_NEED_SIGNIN,
   STATE_RATE_LIMIT,
-  statusSet
+  init,
+  reqOptions,
+  setCaptcha,
+  setFetch,
+  setOnNeedSignin,
+  setOnRateLimit,
+  setSignin,
+  statusOf
 } from '../../demo/web/ui/hix/_.js'
 
 const HERE = import.meta.dirname,
@@ -63,7 +59,7 @@ const HERE = import.meta.dirname,
   },
   spyFetch = () => {
     const call_li = []
-    netSet(NET_FETCH, async (url, init) => {
+    setFetch(async (url, init) => {
       const resp = await fetch(url, init)
       call_li.push([
         String(url),
@@ -144,19 +140,19 @@ beforeAll(async () => {
     stdout: 'pipe',
     stderr: 'pipe'
   })
-  netSet(NET_BASE, await serverUrl(srv_proc, ready, 600))
+  init(await serverUrl(srv_proc, ready, 600))
   api = await import(pathToFileURL(join(gen_js, 'Demo.hix', 'api.js')).href)
 }, 300_000)
 
 afterEach(() => {
-  netSet(NET_FETCH, null)
-  captchaSet(SOLVE, null)
+  setFetch(null)
+  setCaptcha(null)
   for (const off of hook_li) off()
   hook_li = []
 })
 
 afterAll(async () => {
-  netSet(NET_FETCH, null)
+  setFetch(null)
   await stopServer(srv_proc)
   if (temp_dir) rmSync(temp_dir, { recursive: true, force: true })
 })
@@ -212,9 +208,9 @@ test('CookieI issues and renews the device id and RealIp trusts proxies', async 
   expect(day).toHaveLength(4)
 
   // A stale day reissues the same id without a second cookie.
-  const renewed = await api.who([
-    [REQ_HEADER, [['Cookie', 'i=' + device_id + 'AAAA']]]
-  ])
+  const renewed = await api.who(
+    reqOptions().setHeaders([['Cookie', 'i=' + device_id + 'AAAA']])
+  )
   expect(renewed.split('|')[0]).toBe(device)
   const renew_li = call_li[1][4],
     renewed_cookie = renew_li.find((val) => val.startsWith('i='))
@@ -225,7 +221,7 @@ test('CookieI issues and renews the device id and RealIp trusts proxies', async 
   expect(renew_li.some((val) => val.startsWith('r='))).toBe(false)
 
   // A live value must not renew again.
-  const live = await api.who([[REQ_HEADER, [['Cookie', id_pair]]]])
+  const live = await api.who(reqOptions().setHeaders([['Cookie', id_pair]]))
   expect(live.split('|')[0]).toBe(device)
   expect(call_li[2][4]).toEqual([])
 
@@ -235,14 +231,14 @@ test('CookieI issues and renews the device id and RealIp trusts proxies', async 
     ['X-Real-IP', '198.51.100.4', '198.51.100.4'],
     ['X-Forwarded-For', '192.0.2.8, 10.0.0.1', '10.0.0.1']
   ]) {
-    const who = await api.who([[REQ_HEADER, [[header, value]]]])
+    const who = await api.who(reqOptions().setHeaders([[header, value]]))
     expect(who.endsWith('|' + expected)).toBe(true)
   }
 }, 30_000)
 
 test('proactive reqCap solves in-place and reactive State::Captcha retries once', async () => {
   let modal_cnt = 0
-  captchaSet(SOLVE, async (challenge, _signal, submit) => {
+  setCaptcha(async (challenge, _signal, submit) => {
     const idx = ++modal_cnt
     expect(challenge.length).toBe(0)
     await delay(idx * 15)
@@ -270,7 +266,7 @@ test('proactive reqCap solves in-place and reactive State::Captcha retries once'
   }
 
   // Closing the modal without submitting cancels with AbortError and sends 0 PUTs.
-  captchaSet(SOLVE, async () => {})
+  setCaptcha(async () => {})
   const cancelled = await caught(api.captcha('cancel'))
   expect(cancelled.name).toBe('AbortError')
   expect(call_li.length).toBe(4)
@@ -279,11 +275,11 @@ test('proactive reqCap solves in-place and reactive State::Captcha retries once'
   const extra = [255, Uint8Array.of(0xff, 0x80, 0, 13, 10)],
     answer = Uint8Array.of(0, 0x80, 0xff, 13, 10)
   let lazy_challenge = null
-  captchaSet(SOLVE, async (challenge, _signal, submit) => {
+  setCaptcha(async (challenge, _signal, submit) => {
     lazy_challenge = challenge
     expect(await submit(answer)).toBe(true)
   })
-  expect(await api.captchaLazy('x', [[REQ_EXTRA_LI, [extra]]])).toBe(
+  expect(await api.captchaLazy('x', reqOptions().setExtras([extra]))).toBe(
     'lazy:x:0080ff0d0a'
   )
   expect(lazy_challenge).toBeInstanceOf(Uint8Array)
@@ -299,9 +295,11 @@ test('streaming yields in real time and abort stops the producer', async () => {
     ac = new AbortController(),
     err = await caught(
       (async () => {
-        for await (const val of api.streamNum(1000, 5, [
-          [REQ_SIGNAL, ac.signal]
-        ])) {
+        for await (const val of api.streamNum(
+          1000,
+          5,
+          reqOptions().setSignal(ac.signal)
+        )) {
           got.push(val)
           if (got.length === 3) ac.abort()
         }
@@ -327,14 +325,12 @@ test('business errors keep their typed value and status hooks fire', async () =>
   const seen = []
   let prompt_cnt = 0
   hook_li.push(
-    signinSet(OPEN, () => {
+    setSignin(() => {
       ++prompt_cnt
     })
   )
-  for (const state of [STATE_NEED_SIGNIN, STATE_RATE_LIMIT]) {
-    hook_li.push(
-      statusSet(state, (_payload, err) => seen.push(statusOf(err)[ERR_STATE]))
-    )
+  for (const listen of [setOnNeedSignin, setOnRateLimit]) {
+    hook_li.push(listen((_payload, err) => seen.push(statusOf(err)[ERR_STATE])))
   }
 
   const signin = await caught(api.signin())

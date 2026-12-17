@@ -3,8 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script type="importmap">
+      { "imports": { "@i18n.site/icode/": "/icode/" } }
+    </script>
+    <link rel="icon" href="data:," />
     <title>hix demo</title>
     <style>
+      html:root {
+        --ico-check: url('/ui/Lg/svg/check.svg');
+        --ico-clear: url('/ui/Lg/svg/clear.svg');
+      }
       :root {
         color-scheme: light dark;
         font-family: system-ui, sans-serif;
@@ -28,7 +36,7 @@
         padding: 0.3rem 0.5rem;
         width: 14rem;
       }
-      button {
+      section button {
         margin: 0.2rem;
         padding: 0.3rem 0.7rem;
       }
@@ -48,10 +56,17 @@
   <body>
     <h1>hix demo</h1>
     <p class="muted">
-      这个页面只加载一个 ES 模块：<code>app.js</code>。它调用由
+      页面通过 WebC 组件调用由
       <code>higen</code> 从 Rust 函数签名生成的浏览器模块，PUT
       请求由运行时自动合并。
     </p>
+
+    <section>
+      <h2>流光点选</h2>
+      <p>按提示顺序点击三个图形。点击已标记的数字可撤销。</p>
+      <button id="verify">开始验证</button>
+      <output id="result"></output>
+    </section>
 
     <section>
       <h2>批量与并发</h2>

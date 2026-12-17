@@ -1,9 +1,7 @@
-// Instrumented transport wrapper for the demo page without mutating `globalThis.fetch`.
-
-import { NET_FETCH, baseUrl, net, netSet } from './ui/hix/_.js'
+import { baseUrl, net, setFetch } from './ui/hix/_.js'
 
 export const putWatch = (onPut) =>
-    netSet(NET_FETCH, (url, init) => {
+    setFetch((url, init) => {
       if (init?.method === 'PUT') onPut()
       return fetch(url, init)
     }),
@@ -14,5 +12,5 @@ export const putWatch = (onPut) =>
       signal
     })
     if (!resp.ok) throw new Error('captcha HTTP ' + resp.status)
-    return resp.bytes()
+    return new Uint8Array(await resp.arrayBuffer())
   }

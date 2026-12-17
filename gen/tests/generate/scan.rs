@@ -233,7 +233,7 @@ fn resolves_workspace_type_and_monomorphizes_generic() {
   write(
     root,
     "ty/Cargo.toml",
-    "[package]\nname = \"ws_ty\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nicode = \"0.1.1\"\n",
+    "[package]\nname = \"ws_ty\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nicode = \"0.3.0\"\n",
   );
   write(root, "ty/src/lib.rs", "pub mod model;\n");
   write(
@@ -1140,7 +1140,7 @@ fn external_crate_cfg_fields_are_collected() {
   write(
     root,
     "ty/Cargo.toml",
-    "[package]\nname = \"ws_cfg_ty\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n\n[dependencies]\nicode = \"0.1.1\"\n",
+    "[package]\nname = \"ws_cfg_ty\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[features]\nx = []\n\n[dependencies]\nicode = \"0.3.0\"\n",
   );
   write(root, "ty/src/lib.rs", "pub mod model;\n");
   write(

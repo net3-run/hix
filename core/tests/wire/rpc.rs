@@ -512,7 +512,7 @@ fn business_and_protocol_err_roundtrip() {
 fn extra_wire_tag_is_a_byte() {
   let extra = CallExtra::new(ExtraKind::CaptchaAnswer, vec![0, 255]);
   // JS: vec(struct([u8, bytes]))([[1, Uint8Array.of(0, 255)]]).
-  let wire = [1, 1, 2, 0, 255, 4, 0, 2];
+  let wire = [1, 1, 2, 0, 255, 10, 4, 2];
   let decoded: Vec<CallExtra> = icode::decode(&wire).expect("JS extension list");
   assert_eq!(decoded, [extra]);
   assert_eq!(icode::encode(&decoded), wire);

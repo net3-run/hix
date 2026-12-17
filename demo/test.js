@@ -20,16 +20,14 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { caught, serverUrl, stopServer } from '../test/runtime.js'
-import { challengeDecode, clickEncode } from './web/captcha/codec.js'
+import { challengeDecode, clickEncode } from './testCodec.js'
 import {
-  SOLVE,
-  captchaSet,
+  setCaptcha,
   ERR_PAYLOAD,
   ERR_STATE,
   statusOf,
-  NET_BASE,
+  init,
   net,
-  netSet,
   STATE_CAPTCHA
 } from './web/ui/hix/_.js'
 
@@ -52,7 +50,7 @@ beforeAll(async () => {
     stderr: 'pipe'
   })
   base = await serverUrl(proc, ready, 400)
-  netSet(NET_BASE, base)
+  init(base)
   api = await import(
     pathToFileURL(join(HERE, 'web', 'ui', 'Todo.hix', 'api.js')).href
   )
@@ -70,7 +68,7 @@ test('page and bundle are served by the demo itself', async () => {
   const app = await net(base + '/app.js')
   expect(app.headers.get('content-type')).toContain('javascript')
   const text = await app.text()
-  expect(text).toContain('"todo"')
+  expect(text).toContain('Todo.hix/api.js')
   expect(text).not.toContain('globalThis.fetch')
 })
 
@@ -98,20 +96,21 @@ describe('a nonempty todo list', () => {
   })
 
   afterEach(() => {
-    captchaSet(SOLVE, null)
+    setCaptcha(null)
   })
 
   test('captcha POST challenge, reqCap codegen, and CORS preflight work end to end', async () => {
     const entry_li = readdirSync(join(HERE, 'web', 'ui')).filter((name) =>
       name.endsWith('.hix')
     )
-    expect(entry_li).toEqual(['Todo.hix'])
+    expect(entry_li).toContain('Todo.hix')
     const gen_code = readFileSync(
       join(HERE, 'web', 'ui', 'Todo.hix', 'api.js'),
       'utf8'
     )
     expect(gen_code).toContain('../hix/_.js')
     expect(gen_code).toContain('clear = /*#__PURE__*/ reqCap.bind(')
+    expect(gen_code).toContain('verify = /*#__PURE__*/ reqCap.bind(0, R, 8,')
 
     expect(await api.list()).toHaveLength(1)
     const origin = 'http://127.0.0.1:3001'
@@ -156,31 +155,46 @@ describe('a nonempty todo list', () => {
     )
     const ch = challengeDecode(await challenge.bytes())
     expect(ch[0]).toHaveLength(16)
-    expect(ch[1]).toBe(350)
-    expect(ch[2]).toBe(350)
-    expect(ch[3]).toHaveLength(2)
+    expect(ch[1]).toBe(318)
+    expect(ch[2]).toBe(318)
+    expect(ch[3]).toHaveLength(1)
+
+    const [[[kind], tips, webp]] = ch[3]
+    expect([kind, tips.length]).toEqual([1, 3])
+    expect(
+      tips.every((svg) => svg.startsWith('<svg ') && svg.endsWith('</svg>'))
+    ).toBe(true)
+    expect(new TextDecoder().decode(webp.slice(8, 12))).toBe('WEBP')
+    const view = new DataView(webp.buffer, webp.byteOffset, webp.byteLength)
+    let frames = 0
+    for (let pos = 12; pos + 8 <= webp.length;) {
+      if (view.getUint32(pos) === 0x414e4d46) ++frames
+      const size = view.getUint32(pos + 4, true)
+      pos += 8 + size + (size & 1)
+    }
+    expect(frames).toBe(12)
 
     // An unset solver falls back to a PUT with no extensions returning State::Captcha.
-    const err = await caught(api.clear())
+    const err = await caught(api.verify())
     expect(statusOf(err)[ERR_STATE]).toBe(STATE_CAPTCHA)
     const retry_ch = challengeDecode(statusOf(err)[ERR_PAYLOAD])
     expect(retry_ch[0]).toHaveLength(16)
-    expect(retry_ch[3]).toHaveLength(2)
+    expect(retry_ch[3]).toHaveLength(1)
 
     // Returning without calling submit aborts reqCap before any PUT.
-    captchaSet(SOLVE, async () => {})
+    setCaptcha(async () => {})
     expect((await caught(api.clear())).name).toBe('AbortError')
 
     // Submitting wrong coordinates returns a fresh decodable Challenge in-place.
     let in_place_ch = null
-    captchaSet(SOLVE, async (_ch, _signal, submit) => {
+    setCaptcha(async (_ch, _signal, submit) => {
       const res = await submit(clickEncode([ch[0], [[0, 0]]]))
       expect(res).toBeInstanceOf(Uint8Array)
       in_place_ch = challengeDecode(res)
     })
     expect((await caught(api.clear())).name).toBe('AbortError')
     expect(in_place_ch[0]).toHaveLength(16)
-    expect(in_place_ch[3]).toHaveLength(2)
+    expect(in_place_ch[3]).toHaveLength(1)
     expect(await api.list()).toHaveLength(1)
   }, 30_000)
 })

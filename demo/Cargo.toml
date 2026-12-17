@@ -10,22 +10,18 @@ description = "Non-published end-to-end demo of the hix RPC framework"
 [workspace]
 
 [dependencies]
-hio = { path = "../../hio/hio", default-features = false, features = [
-  "epoll",
-  "tcp",
-  "signal"
-] }
-hix = { path = "../core" }
-hix_captcha = { path = "../captcha" }
-hix_cookie = { path = "../cookie" }
-hio_exec = { path = "../../hio/kernel/exec" }
-hio_srv = { path = "../../hio/http/srv" }
-hio_srv_mw = { path = "../../hio/http/srv_mw" }
-icode = "0.1.2"
+hio = { default-features = false, features = ["epoll", "tcp", "signal"], version = "0.2.0" }
+hix = "0.4.0"
+hix_captcha = "0.4.0"
+hix_cookie = "0.4.0"
+hio_exec = "0.2.0"
+hio_srv = "0.2.1"
+hio_srv_mw = "0.2.0"
+icode = "0.3.0"
 log = "0.4.35"
 log_init = "0.1.40"
 rusty_alloc-api = "2.7.1"
-captcha_verify = { version = "0.2.2", features = ["icode"] }
+captcha_verify = { version = "0.4.0", features = ["icode"] }
 getrandom = "0.4.4"
 ihash = "0.2.5"
 
@@ -35,3 +31,10 @@ unsafe_op_in_unsafe_fn = "deny"
 [lints.clippy]
 absolute_paths = "deny"
 disallowed_types = "deny"
+
+# Debug stepping through the server should not make the animation stall the request.
+[profile.dev.package.zenwebp]
+opt-level = 3
+
+[profile.dev.package.captcha_verify]
+opt-level = 3

@@ -1,7 +1,7 @@
 import {
   arr,
   bytes,
-  enu,
+  str,
   struct,
   u8,
   u16,
@@ -15,8 +15,7 @@ import {
   vec as vecE
 } from '@i18n.site/icode/encode.js'
 
-const TIP_D = /*#__PURE__*/ struct([enu(2), bytes]),
-  ROUND_D = /*#__PURE__*/ struct([struct([u8]), u8, bytes, vec(TIP_D), bytes])
+const ROUND_D = /*#__PURE__*/ struct([struct([u8]), vec(str), bytes])
 
 export const challengeDecode = /*#__PURE__*/ struct([
     arr(u8, 16),

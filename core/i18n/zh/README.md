@@ -4,6 +4,8 @@
 
 单个 PUT 请求可承载一批 icode 编码的调用。服务器在接受连接的核上并发执行所有子调用，并按完成顺序将结果写入显式帧结构的响应流；单个调用亦可持续推送数据。
 
+升级帧格式时，请同步更新服务端的 `icode`、浏览器端的 [@i18n.site/icode](https://www.npmjs.com/package/@i18n.site/icode) 和代码生成器 [higen](https://crates.io/crates/higen)，重新生成两端代码。新旧帧格式不能混用。需要滚动升级时，请用不同的 RPC 路径区分协议版本。
+
 ## 核心特性
 
 - `CallLi` 由三个等长列表 `id_li`、`func_li`、`arg_li` 和独立的 `extra_li: Vec<CallExtra>` 组成。扩展列表默认为空。每项由非零且唯一的类型编号和二进制数据组成。扩展数据计入单项与总长度限制。通过 `ctx.extra(ExtraKind::CaptchaAnswer)` 读取指定扩展。详见[请求协议](https://atomgit.com/net3/hix/blob/main/i18n/zh/README.md)。

@@ -65,9 +65,9 @@ checksum = "51c82644050cf88ebc2708889f6e609a908226d0d4d4684ca94c3cd60e62a57d"
 
 [[package]]
 name = "brotli"
-version = "9.1.5"
+version = "9.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8aa80dae1bf2461007e6b64308edc7c59b1aca84e5b0fc59dc0a22606d897a86"
+checksum = "3f0a0059e8bade81e72d4f7f1c4a13f23b8463f325e2c847b0eb144fd795d8d2"
 dependencies = [
  "alloc-no-stdlib",
  "brotli-decompressor",
@@ -110,13 +110,12 @@ checksum = "8f1fe948ff07f4bd06c30984e69f5b4899c516a3ef74f34df92a2df2ab535495"
 
 [[package]]
 name = "captcha_verify"
-version = "0.2.2"
+version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1e574558782b80b863c11870b38386786a8f9e73078075d5fe4be3216fc3db29"
+checksum = "613cbea0c36f1abb3d3804936eed2f46c2134a6d9d374e74a87b343c695a7fb1"
 dependencies = [
  "b3_tree",
  "fastrand",
- "fearless_simd",
  "getrandom",
  "icode",
  "thiserror",
@@ -233,7 +232,7 @@ dependencies = [
 
 [[package]]
 name = "hio_buf"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "hio_trait",
  "libc",
@@ -454,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "hio_trait"
-version = "0.2.0"
+version = "0.2.1"
 
 [[package]]
 name = "hio_udp"
@@ -494,7 +493,7 @@ dependencies = [
 
 [[package]]
 name = "hix"
-version = "0.2.1"
+version = "0.4.0"
 dependencies = [
  "hio_buf",
  "hio_exec",
@@ -511,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "hix_captcha"
-version = "0.2.1"
+version = "0.4.0"
 dependencies = [
  "captcha_verify",
  "hio_http_base",
@@ -522,7 +521,7 @@ dependencies = [
 
 [[package]]
 name = "hix_cookie"
-version = "0.2.1"
+version = "0.4.0"
 dependencies = [
  "fastrand",
  "hio_exec",
@@ -560,9 +559,9 @@ dependencies = [
 
 [[package]]
 name = "icode"
-version = "0.1.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b159261f81821cd7eaf455839ea98c91c4f5901941ef1fe34abd14797061345"
+checksum = "3bb1fd1efe765d2ff7911addcca7c70b87fe32b29ed439955b9e8b23a29b031b"
 dependencies = [
  "fearless_simd",
  "icode_derive",
@@ -572,9 +571,9 @@ dependencies = [
 
 [[package]]
 name = "icode_derive"
-version = "0.1.2"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c5d5fe22123877e40103fa9ca09d9971881486c2bdf4c7ee0f2baf49ada85ba2"
+checksum = "796cc42b8bb5f7f50f4c166dda232826871f4d5be12a53363af69291172cde06"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -736,9 +735,9 @@ dependencies = [
 
 [[package]]
 name = "psl"
-version = "2.1.279"
+version = "2.1.280"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88286b9288524f2cdb712ba7ad86955745bab536a600e93adde907f7a2abcc22"
+checksum = "81994f2abe983e828d924803ec8acc3b2067d080b48315f7a636315b127075c4"
 dependencies = [
  "psl-types",
 ]
@@ -895,19 +894,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "xstr"
-version = "0.1.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74ead2b97cf303e2522b08925e90330d75feaaec7d07ac8aa16fbf60728da1b2"
-
-[[package]]
 name = "xtld"
-version = "0.1.6"
+version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0a93652ca54819a3d0d5b1546a735295955c4f34f6446e827ee7963c48b5bf98"
+checksum = "a22ec7bcaf07af65817d1f3fa7169fcd2b955e66e61846b1b96423f849b123b3"
 dependencies = [
  "psl",
- "xstr",
 ]
 
 [[package]]
@@ -946,9 +938,9 @@ dependencies = [
 
 [[package]]
 name = "zenpixels-convert"
-version = "0.6.1"
+version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba6cb037b9ac2b1813d3e389d001555d8b76255957ebfb83c87479e319e1ef69"
+checksum = "9826ecf998abea685c9a6a7d75eb25d23704bbc54ea6ca7745c7239569ece06f"
 dependencies = [
  "archmage",
  "bytemuck",
@@ -1006,6 +998,6 @@ dependencies = [
 
 [[package]]
 name = "zlib-rs"
-version = "0.6.9"
+version = "0.6.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "aa76918995d776d9dd34d371030be228d021137449771493d56e29f77e4148ac"
+checksum = "7e4ed0bf7436019eef56a2c8f4a7a7b420b63852ef94040b93a82877682feb14"

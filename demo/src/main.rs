@@ -10,7 +10,7 @@ use std::{env, fs, io::Error as IoError, time::Instant};
 use captcha_verify::{Captcha as VerifyEngine, Salt, Seed, Store};
 use getrandom::fill;
 use hio::rt::{Runtime, current_net_core};
-use hio_srv::{Response, Router, Server};
+use hio_srv::{Ctx, NoRoute, Response, Router, Server, Service};
 use hio_srv_mw::{Cors, RealIp, TraceLog};
 use hix::RpcCfg;
 use hix_captcha::CaptchaLayer;
@@ -82,6 +82,11 @@ impl Store for MemStore {
   }
 }
 
+async fn asset(ctx: Ctx<()>) -> Response {
+  let (body, mime) = include!("../web/dist/assets.rs");
+  Response::ok(body).header("content-type", mime)
+}
+
 fn main() -> hio::IoResult<()> {
   log_init::init();
   let port = env::var("PORT").unwrap_or_else(|_| "8080".to_owned());
@@ -96,6 +101,9 @@ fn main() -> hio::IoResult<()> {
     };
     let app = r#gen::mount_with(
       Router::new()
+        .get("/ui/:comp/:file", asset)
+        .get("/ui/:comp/:dir/:file", asset)
+        .get("/icode/:file", asset)
         .get("/", || async {
           Response::ok(PAGE).header("content-type", "text/html; charset=utf-8")
         })

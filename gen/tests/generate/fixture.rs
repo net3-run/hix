@@ -51,7 +51,7 @@ edition = "2024"
 [dependencies]
 hix = {{ path = "{}" }}
 hio_srv = {{ path = "{}" }}
-icode = "0.1.1"
+icode = "0.3.0"
 "#,
         toml_path(&repo.join("core")),
         toml_path(&hio_srv_path)

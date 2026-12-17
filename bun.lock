@@ -8,7 +8,7 @@
         "@1-/read": "^0.1.1",
         "@3-/cargo_upgrade": "^0.1.4",
         "@i18n.site/ext_minify": "0.1.6",
-        "@i18n.site/icode": "^0.1.7",
+        "@i18n.site/icode": "^0.3.1",
         "@i18n.site/rs.action": "^0.1.7",
         "@i18n.site/s3up": "^0.1.6",
         "husky": "^9.1.7",
@@ -44,11 +44,13 @@
 
     "@3-/utf8": ["@3-/utf8@0.1.1", "", {}, "sha512-WnbRCw6zRiSuHDdHqB88Th9pwmu2Y1aOs/jgK0g6ZIiVS8rDaTDV4XEGF8XOuVdzCGQPoTR3IgIKM5+05tugCQ=="],
 
+    "@3-/write": ["@3-/write@0.1.2", "", {}, "sha512-JpyUJqefKlpP5jwNKI6CWimBQYOzhCCn0c3fLPQ3hR5hBZ7n83qF81LVrbZliBhK0raPrasL2n+pvlnElBMLXA=="],
+
     "@i18n.site/conf": ["@i18n.site/conf@0.1.4", "", { "dependencies": { "@1-/read": "^0.1.1" } }, "sha512-rGZHtOM0GnzB5vZzH13OOTzek6ouusbyVhJXEjRp9JlZEqbh3PkSn9TPMZ8x2CDA/xtflnBJVysoVvaP1OcB0Q=="],
 
     "@i18n.site/ext_minify": ["@i18n.site/ext_minify@0.1.6", "", { "dependencies": { "@3-/ext": "^0.0.2", "svgo": "^4.1.0" } }, "sha512-dd3sqxo8FUQolWjSsA0P+h2CBIRpp88ORe6csYLt6WqCXnMUTQXBlu1IyrUpy8EP6KkoKsfiUdL3Mr07Pmkv8Q=="],
 
-    "@i18n.site/icode": ["@i18n.site/icode@0.1.7", "", { "bin": { "icode2js": "cli.js" } }, "sha512-Z1wIkAo7j1RUhm6jfcYsbqTT86HN8wS47XOuWgkzzW5DPUtodsKoSWLM/hoBfGpwsZLXwGNqY/TygPoNf7SKjQ=="],
+    "@i18n.site/icode": ["@i18n.site/icode@0.3.1", "", { "dependencies": { "@3-/write": "^0.1.2" }, "bin": { "icode2js": "cli.js" } }, "sha512-kFgNVPjYg4kPpPmXDeg8GDWAjiFfMyrNzAiUW8IH4RHpWfyDEty7FshLIDOMJP1lW5qTZfQtpHmSn2qhnW7l9A=="],
 
     "@i18n.site/rs.action": ["@i18n.site/rs.action@0.1.7", "", { "dependencies": { "@1-/read": "^0.1.1", "@3-/log": "^0.1.9", "@i18n.site/conf": "^0.1.4", "eta": "^4.6.0", "yargs": "^18.2.0", "zx": "^8.8.5" }, "bin": { "rs.pkg": "cli/pkg.js", "rs.napi": "cli/napi.js", "rs.test": "cli/test.js", "rs.bench": "cli/bench.js" } }, "sha512-H7HwUK0DQlXAMXUdgESWfSG6Cky+7chc5W1kifP269ryNdvj8YxTmV0EdvjpJHzluypVW0V4eyXwnq1y/I1spQ=="],
 

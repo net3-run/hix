@@ -4,11 +4,13 @@
   "workspaces": {
     "": {
       "dependencies": {
-        "@i18n.site/icode": "^0.1.7",
+        "@i18n.site/icode": "^0.3.1",
       },
     },
   },
   "packages": {
-    "@i18n.site/icode": ["@i18n.site/icode@0.1.7", "", { "bin": { "icode2js": "cli.js" } }, "sha512-Z1wIkAo7j1RUhm6jfcYsbqTT86HN8wS47XOuWgkzzW5DPUtodsKoSWLM/hoBfGpwsZLXwGNqY/TygPoNf7SKjQ=="],
+    "@3-/write": ["@3-/write@0.1.2", "", {}, "sha512-JpyUJqefKlpP5jwNKI6CWimBQYOzhCCn0c3fLPQ3hR5hBZ7n83qF81LVrbZliBhK0raPrasL2n+pvlnElBMLXA=="],
+
+    "@i18n.site/icode": ["@i18n.site/icode@0.3.1", "", { "dependencies": { "@3-/write": "^0.1.2" }, "bin": { "icode2js": "cli.js" } }, "sha512-kFgNVPjYg4kPpPmXDeg8GDWAjiFfMyrNzAiUW8IH4RHpWfyDEty7FshLIDOMJP1lW5qTZfQtpHmSn2qhnW7l9A=="],
   }
 }

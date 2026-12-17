@@ -179,7 +179,7 @@ mod verify_test {
     );
     assert_eq!(create_resp.status, 200);
     let ch: Challenge = icode::decode(&create_resp.body).expect("challenge");
-    assert_eq!(ch.round_li.len(), 2);
+    assert_eq!(ch.round_li.len(), usize::from(Config::default().round_cnt));
 
     // 2. Calling GuardApi without an answer returns State::Captcha with a fresh Challenge.
     let missing = rpc_req("rpc", &[], &[1]);

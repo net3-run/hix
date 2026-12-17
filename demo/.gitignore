@@ -1,11 +1,6 @@
-# Ignore generated files and installed modules, keeping handwritten adapters.
+# Generated RPC bindings and downloaded WebC modules.
 src/gen/
-web/ui/hix/
-web/ui/rx/
-web/ui/cache.csv
-web/ui/api.hix/
-web/ui/*.hix/api.js
-web/ui/*.hix/api.d.ts
+web/ui/
 web/dist/
 node_modules
 target/

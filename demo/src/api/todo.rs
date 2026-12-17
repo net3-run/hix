@@ -117,3 +117,8 @@ pub async fn progress(tx: StreamTx<u32>, steps: u32, ms: u32) -> Result<()> {
   }
   Ok(())
 }
+
+/// Checks an answer without changing the todo list.
+pub async fn verify(_cap: Ext<hix_captcha::Captcha>) -> Result<()> {
+  Ok(())
+}

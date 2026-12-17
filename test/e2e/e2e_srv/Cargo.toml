@@ -18,7 +18,7 @@ hix_captcha = { path = "../../../captcha" }
 hio_srv = { path = "../../../../hio/http/srv" }
 hio_srv_mw = { path = "../../../../hio/http/srv_mw" }
 hio_exec = { path = "../../../../hio/kernel/exec" }
-icode = "0.1.2"
+icode = "0.3.0"
 
 [lints.clippy]
 absolute_paths = "deny"

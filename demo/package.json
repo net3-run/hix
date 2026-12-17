@@ -2,6 +2,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@i18n.site/icode": "^0.1.7"
+    "@i18n.site/icode": "^0.3.1"
   }
 }
